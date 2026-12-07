@@ -229,6 +229,26 @@ the earlier fights in this log are written, and roll with
 `rpg gm roll <s> "d20+4" --label "Attack" --into log`. The brief shows who
 stands where, the round, and who is next.
 
+The log keeps everyone's hit points from what you write; `rpg log <note>`
+shows where they stand. Write so it can:
+
+- **Name the target after the arrow**: `@(Stenar B) Smash → Kowyn`. A note in
+  brackets at the end is fine (`→ Stenar B (it is prone)`). An area names each
+  target, `→ Stenar A, Stenar B`, and each one's save is labelled with its name
+  (`--label "Stenar A · CON save (Thunderwave)"`): half the damage on a save
+  made, all of it on a save failed. With an attack roll, a hit takes it all.
+- **Foes start at their statblock's HP**, from the link in the initiative line
+  (`Stenar A [[Stenar]] 3 @J7`). `@(Stenar A)` is the same creature.
+- **Resistance and vulnerability**: `rpg gm roll <s> "1d8+4" --label "Piercing
+  damage" --resist half --into log` writes `1d8+4=8 -> 4 (halved)`, and the
+  4 is what the target takes.
+- **Anything else** (damage with no roll, a condition, a spell slot): a tag,
+  on the action's line or on the `=>` line that follows its rolls:
+  `[PC:Kowyn|HP-3]`, `[F:Stenar A|+prone]`, `[Jacqui/1st-Circle Slot-1]`.
+  An HP tag for the action's own target replaces its rolled damage. Tags in a
+  `(rule: …)` or `(note: …)` are not read, and a note line ends the action: a
+  `=>` after it is read on its own.
+
 ## Building an encounter
 
 When you prep a fight, or a card has given you foes and you want to know what
