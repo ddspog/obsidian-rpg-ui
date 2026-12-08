@@ -303,9 +303,8 @@ Every simulation (`run`, `suggest`, `plan`, `build`, `calibrate` and the catalog
 - **Charges** (`chargeOf` in `monster-actions.ts`, `CombatActor.charges`): Pounce, Charge, Trampling Charge and the like ("moves at least 20 feet straight toward a creature and then hits it with a Claws attack on the same turn"). The engine counts how far a creature came toward its target before its melee action. The first hit that turn with the named attack, on that target, after a run of the trait's feet or more, then plays the rest of the trait:
   - its extra damage;
   - the save against being knocked prone (a push before the fall is not played);
-  - the bonus attack on a prone target (the Tiger's Bite), made once the action is done, with the prone target's advantage.
-
-  A creature already in reach makes no run, so it gets no charge. It does not back off to charge again. A dive with no hit (the hippogriff's) is not read.
+  - the bonus attack on a prone target (the Tiger's Bite), made once the action is done, with the prone target's advantage;
+  - not played: a creature already in reach makes no run, so it gets no charge, and it does not back off to charge again; a dive with no hit (the hippogriff's) is not read.
 - **Cloak of Stars** (`selfShroudOf`): an action whose text says "attack rolls against it have disadvantage" is a buff on the creature itself (`BuffAction.on: "self"`, `attackedWithDisadvantage`). It lasts the fight, and its "(1/Day)" is kept. A creature uses it once it is hurt, and only when that is worth more than its best action. The worth is that action times the turns the cloak buys: about 40% of the hits turned away, over the turns its HP lasts against its enemies' best attacks.
 - **Magic Resistance** (`CombatActor.magicResistance`, from the trait's name or its "advantage on saves against spells"): advantage on saves against spells. That covers a save spell or a buff's save (an action with a `spell` circle), a spell attack's condition, and the save a ward of Sanctuary asks of an attacker. Other saves are rolled as before.
 - **A battle map** (`run --map <note>`, `battleGrid` in `cli/rpg/sim/battlemap.ts`, `BattleGrid` in `types.ts`): the fight is played on the note's `rpg map` instead of a line.
