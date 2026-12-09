@@ -575,3 +575,47 @@ export function contestResultLine(fight: ContestFight, isPc: (name: string) => b
   const tag = isPc(o.loser!) ? `[PC:${o.loser}|HP 0|+stable]` : `[F:${o.loser}|HP 0|+stable]`;
   return `=> ${how} ${loser} drops to 0 HP, stable. ${tag}`;
 }
+
+/** What a face shows in a contest, where its hit points would be. */
+export interface ContestTally {
+  points: number;
+  /** The hits that win (a duel to 3): pips toward it; else the points alone. */
+  target?: number;
+  /** Pinned now (wrestling). */
+  pinned: boolean;
+}
+
+/** A contestant's tally, by the name the log writes (a link reads as its text). */
+export function contestTally(fight: ContestFight, name: string): ContestTally | undefined {
+  const key = spoken(name).toLowerCase();
+  const c = fight.contestants.find((x) => spoken(x.name).toLowerCase() === key);
+  if (!c) return undefined;
+  const target = fight.rules.hitsToWin;
+  return {
+    points: target != null ? c.hits : c.points,
+    ...(target != null ? { target } : {}),
+    pinned: c.pinned,
+  };
+}
+
+/**
+ * Next Turn's lines in a contest: the round, then everyone's initiative rolled
+ * again — `T2` and `[Init: Talon d20+[[Initiative]]=17; Sir Brannoc d20+[[Initiative]]=6]`.
+ * A contestant without a known modifier rolls the bare die.
+ */
+export function contestNextTurn(
+  fight: ContestFight,
+  modifierOf: (name: string) => number | undefined,
+  roll: () => number = () => 1 + Math.floor(Math.random() * 20)
+): string {
+  const entries = fight.contestants.map((c) => {
+    const mod = modifierOf(c.name);
+    const die = roll();
+    return mod != null ? `${c.name} d20+[[Initiative]]=${die + mod}` : `${c.name} d20=${die}`;
+  });
+  const turn = `T${fight.round + 1}`;
+  return entries.length > 0 ? `${turn}\n[Init: ${entries.join("; ")}]` : turn;
+}
+
+/** Whether two names, as the log writes them, are the same contestant (`[[Talon]]` is `Talon`). */
+export const sameContestant = (a: string, b: string): boolean => spoken(a).toLowerCase() === spoken(b).toLowerCase();

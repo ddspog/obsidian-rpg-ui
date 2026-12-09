@@ -1,10 +1,8 @@
 # Single Combat in the Session Log
 
-> **Status: proposal.** The notation and the rules model below are implemented
-> in the parser and in `lib/domains/session-log/single-combat.ts`. How the
-> session log _shows_ a contest (the tally on the faces, the re-roll, the
-> defender's attack, the End card) waits on the owner's picks — see
-> [Open questions](#open-questions).
+> The notation and the rules model live in the parser and in
+> `lib/domains/session-log/single-combat.ts`; the session log's drawer plays a
+> contest as described in [In the drawer](#in-the-drawer).
 
 Book of Blades (Kobold Press, _Tales of the Valiant_) resolves a duel, a
 wrestling match, a joust or a trial by combat with its **Single Combat** rules
@@ -162,17 +160,29 @@ The `[/COMBAT]` is followed by its result line:
 
 A draw: `=> The joust is a draw, 4–4.`
 
-## Open questions
+## In the drawer
 
-The owner picks these on the published question board (the visual and
-behavioural choices). Until then the session log keeps showing a contest as an
-ordinary fight:
+While a contest is open, the session log's drawer plays it:
 
-1. **The tally on the faces** — pips toward N hits, a score number, or a
-   head-to-head bar.
-2. **Re-rolling initiative** — Next Turn rolls for everyone and writes the
-   `[Init:]`, or opens a roll table first.
-3. **The defender's attack** — how it is offered after a bad miss.
-4. **The end** — whether the End card is offered (or highlighted) when a win
-   condition triggers, and whether a contest awards XP.
-5. **Trial scoring** — the hits and the judge's table, or the judge alone.
+- **The tally on the faces.** Where a face shows its hit points, a contestant
+  shows pips toward the hits that win (`duel to 3 hits`: ●○○). A contest with
+  no target shows the points as a number (`2 pts`). In wrestling, a pinned
+  contestant carries a red _pinned_ chip.
+- **Initiative each round.** Next Turn rolls for everyone and writes the round
+  with the new order: `T2` and
+  `[Init: Talon d20+[[Initiative]]=17; Sir Brannoc d20+[[Initiative]]=6]`. Its
+  preview shows the rolls before it is played, and the lines can be edited in
+  the note afterwards (dice rolled at the table, say).
+- **The defender's answer.** After a natural 1 or a miss by 5 or more, the
+  drawer turns to the defender. Their attack cards glow and are labelled
+  _Answer_, aimed back at whoever missed. Playing one writes it straight after
+  the miss, inside the attacker's slot.
+- **The end.** Once a win condition triggers, the drawer turns to the GM and
+  End Combat glows, labelled _End_. It is pre-filled with the result line
+  (`=> Talon wins the duel, 3–1. Sir Brannoc drops to 0 HP, stable. [F:Sir Brannoc|HP 0|+stable]`);
+  the GM plays it to save it.
+- **XP.** A contest awards XP like any fight, lethal or not: every foe's worth,
+  shared by the party members who fought. A contest fought off the battle map
+  counts its contestants.
+- **A trial** scores the hits plus the judge's table; **a duel** has no round
+  limit unless one is written (`duel, 3 rounds`).

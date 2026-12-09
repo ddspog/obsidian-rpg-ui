@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { parseContest } from "lib/domains/lonelog/combat-contest";
 import { parseLonelog } from "lib/domains/lonelog/parser";
 import { groupIntoProse } from "./prose-grouper";
-import { contestResultLine, contestRules, currentContest, foldContests } from "./single-combat";
+import {
+  contestNextTurn,
+  contestResultLine,
+  contestRules,
+  contestTally,
+  currentContest,
+  foldContests,
+} from "./single-combat";
 
 const segments = (lines: string[]) => groupIntoProse(parseLonelog(lines.join("\n")));
 const AC: Record<string, number> = { talon: 15, "sir brannoc": 16 };
@@ -352,5 +359,37 @@ describe("contestResultLine", () => {
     expect(contestResultLine(fold(tied, con)[0], pc)).toMatch(
       /^=> Talon can fight no longer: Sir Brannoc wins the single combat, 0–0\./
     );
+  });
+});
+
+describe("what the drawer shows", () => {
+  it("counts a duel's hits as pips toward its target, by the name the log writes", () => {
+    const f = fold([...opening("duel to 3 hits"), ...round(1, "h-")])[0];
+    expect(contestTally(f, "[[Talon]]")).toEqual({ points: 1, target: 3, pinned: false });
+    expect(contestTally(f, "Sir Brannoc")).toEqual({ points: 0, target: 3, pinned: false });
+    expect(contestTally(f, "Nobody")).toBeUndefined();
+  });
+
+  it("shows the points alone when no number of hits wins", () => {
+    const f = fold([...opening("single combat"), ...round(1, "h-")])[0];
+    expect(contestTally(f, "Talon")).toEqual({ points: 1, pinned: false });
+  });
+
+  it("marks who is pinned in wrestling", () => {
+    const f = fold([...opening("wrestling"), "T1", ...talon(18), "=> [F:Sir Brannoc|+pinned]"])[0];
+    expect(contestTally(f, "Sir Brannoc")?.pinned).toBe(true);
+  });
+
+  it("writes the next round and everyone's initiative rolled again", () => {
+    const f = fold([...opening("duel"), ...round(1, "h-")])[0];
+    const mods: Record<string, number> = { Talon: 3 };
+    const dice = [12, 7];
+    expect(
+      contestNextTurn(
+        f,
+        (n) => mods[n],
+        () => dice.shift()!
+      )
+    ).toBe("T2\n[Init: Talon d20+[[Initiative]]=15; Sir Brannoc d20=7]");
   });
 });
