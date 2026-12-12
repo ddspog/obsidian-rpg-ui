@@ -6,7 +6,7 @@ export default withMermaid(
   defineConfig({
     title: "Obsidian DnD UI Toolkit",
     description: "Modern UI elements for playing Dungeons and Dragons in Obsidian",
-    base: "/obsidian-dnd-ui-toolkit/",
+    base: "/obsidian-rpg-ui/",
     themeConfig: {
       // https://vitepress.dev/reference/default-theme-config
       search: {
@@ -71,6 +71,17 @@ export default withMermaid(
         alias: {
           dayjs: "dayjs/",
         },
+      },
+    },
+    markdown: {
+      // Inline code is shown as written: without v-pre, Vue reads {{...}}
+      // inside backticks as an expression, which fails the build (or prints nothing).
+      config(md) {
+        const codeInline = md.renderer.rules.code_inline!;
+        md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
+          tokens[idx].attrSet("v-pre", "");
+          return codeInline(tokens, idx, options, env, self);
+        };
       },
     },
     mermaid: {
