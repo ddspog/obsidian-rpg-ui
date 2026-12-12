@@ -248,6 +248,21 @@ describe.skipIf(!existsSync(join(VAULT, SESSION)))("the vault's GM Screen", () =
     expect(meaning.waiting[0].options).toContain("Actions");
   });
 
+  it("tests a new scene against the log's Chaos Factor, the card's own move included", async () => {
+    const ctx = boot(VAULT);
+    const screen = (await loadScreen(ctx, ctx.note(SESSION)))!;
+    // The log stands at CF 3; the card moves it to 2; a d10 of 3 is over it: an Expected Scene.
+    const played = playCard(
+      screen,
+      findCard(screen, "New Scene"),
+      "=> S01 Start [CF-2]",
+      { cf: "-1", scene: "the party walks on", n: "2", title: "On" },
+      [],
+      fixed(0.25)
+    );
+    expect(played.lines.join("\n")).toMatch(/Alterations: d10=3 vs CF -> .*Expected Scene/);
+  });
+
   it("answers a Fate Question at the log's Chaos Factor, in a copy of the session", async () => {
     const root = mkdtempSync(join(tmpdir(), "rpg-gm-real-"));
     mkdirSync(join(root, "binder"));
