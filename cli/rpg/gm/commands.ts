@@ -34,6 +34,7 @@ export interface GmOptions {
   pick: string[];
   into?: string;
   dry: boolean;
+  /** Which log of the note, from 1; 0 for the last. */
   nth: number;
   label?: string;
   /** Damage the target takes halved (resistance) or doubled (vulnerability). */
@@ -55,6 +56,8 @@ interface Session {
   file: TFile;
   screen: Screen | null;
   body: string;
+  /** Which log of the note this is, from 1 (the last one when none was asked for). */
+  nth: number;
   gmRef?: string;
   mode: GmMode;
 }
@@ -63,10 +66,13 @@ async function open(ctx: Ctx, ref: string, nth: number): Promise<Session> {
   const file = ctx.note(ref);
   const logs = fencesOf(ctx.vault.readSync(file), "log");
   if (logs.length === 0) throw new Error(`${file.path} has no rpg log block.`);
-  const body = parseSessionLogBlock(logs[Math.min(Math.max(1, nth), logs.length) - 1]).body;
+  // No log named (0): the last one, where play goes on.
+  const index = nth > 0 ? Math.min(nth, logs.length) : logs.length;
+  const body = parseSessionLogBlock(logs[index - 1]).body;
   const fm = ctx.metadataCache.frontmatterOf(file) ?? {};
   return {
     file,
+    nth: index,
     screen: await loadScreen(ctx, file),
     body,
     gmRef: typeof fm.gm === "string" ? fm.gm : undefined,
@@ -201,7 +207,7 @@ export async function gmPlay(
   const before = context(ctx, s, o.into);
   // A card that waits for a pick keeps its dice: played again with the same
   // --set, it rolls the same numbers, so a pick can't be used to re-roll.
-  const key = JSON.stringify({ card: card.name, set: [...o.set].sort(), into: o.into ?? "log", nth: o.nth });
+  const key = JSON.stringify({ card: card.name, set: [...o.set].sort(), into: o.into ?? "log", nth: s.nth });
   const pending = readPending(ctx, s.file.basename);
   const seed = pending[key] ?? Math.floor(Math.random() * 2 ** 31);
   const played = playCard(screen, card, before, pairs(o.set), o.pick, seededRng(seed));
@@ -231,7 +237,7 @@ export async function gmPlay(
     if (cf !== undefined)
       done.lines = done.lines.map((l) => (/^\? (?!\[CF)/.test(l) ? `? [CF:${cf}] ${l.slice(2)}` : l));
   }
-  const where = write(ctx, s, o.nth, o.into, done.lines);
+  const where = write(ctx, s, s.nth, o.into, done.lines);
   const standing = openEffects(s.body);
   return {
     value: { card: played.card, lines: done.lines, reads: done.notes, written: where, conclude: played.conclusions },
@@ -316,7 +322,7 @@ export async function gmRoll(
   const s = await open(ctx, ref, o.nth);
   destination(o.into);
   const line = takenAs(rollDice(expr, o.label), o.resist);
-  const where = write(ctx, s, o.nth, o.into, [line]);
+  const where = write(ctx, s, s.nth, o.into, [line]);
   const standing = openEffects(s.body);
   return {
     value: { line, written: where },
@@ -359,7 +365,7 @@ export async function gmSay(
   if (lines.every((l) => !l.trim()))
     throw new Error("Nothing to write. Give the lines, or --file <path> (or --file - for stdin).");
   checkSaid(lines, o.dice);
-  const where = write(ctx, s, o.nth, o.into ?? "log", lines);
+  const where = write(ctx, s, s.nth, o.into ?? "log", lines);
   return { value: { lines, written: where }, text: `${lines.length} line${lines.length === 1 ? "" : "s"}. ${where}` };
 }
 
@@ -481,7 +487,7 @@ export async function gmReveal(
 
 export async function gmBrief(ctx: Ctx, ref: string, o: GmOptions): Promise<{ value: unknown; text: string }> {
   const s = await open(ctx, ref, o.nth);
-  const state = await logState(ctx, ref, o.nth);
+  const state = await logState(ctx, ref, s.nth);
   const tools = s.screen ? gmState(s.screen, s.body) : { dials: [], lists: [] };
   const nb = readNotebook(ctx, s.file, s.mode);
   const fm = ctx.metadataCache.frontmatterOf(s.file) ?? {};

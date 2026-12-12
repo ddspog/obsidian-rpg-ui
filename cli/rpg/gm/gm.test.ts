@@ -283,6 +283,20 @@ describe.skipIf(!existsSync(join(VAULT, SESSION)))("the vault's GM Screen", () =
   });
 });
 
+describe("a session with several logs", () => {
+  it("is read and written at its last log unless --log names another", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rpg-gm-logs-"));
+    mkdirSync(join(root, "binder"));
+    const fence = (line: string) => `\`\`\`rpg log\n${line}\n\`\`\`\n`;
+    writeFileSync(join(root, "binder/S.md"), `# S\n${fence("=> First day.")}\n${fence("=> Second day.")}`);
+    await gmSay(boot(root), "S", "=> Later.", { ...OPTIONS, nth: 0 });
+    await gmSay(boot(root), "S", "=> Back then.", OPTIONS);
+    const text = readFileSync(join(root, "binder/S.md"), "utf8");
+    expect(text).toContain("=> Second day.\n=> Later.");
+    expect(text).toContain("=> First day.\n=> Back then.");
+  });
+});
+
 describe("the GM's end of the GM link", () => {
   it("prints the link, reads the player's turn after a pull, and gives the turn back", async () => {
     const { execFileSync } = await import("node:child_process");
