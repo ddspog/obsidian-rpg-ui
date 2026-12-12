@@ -253,6 +253,8 @@ what a character does:
   them with `gm roll`. Never rely on remembering an effect; if it is not an
   `(effect:)` line it will be forgotten. A character's carried-over effects go
   into a new log block with the rest of the carry-over lines.
+  Every `rpg gm` command reads and writes the note's last log block, where
+  play goes on; `--log N` picks an earlier one (from 1).
 - **What is already spent this turn.** Read the turn's log lines: a character
   that ran to the beech has used its move, and what is left is its action,
   bonus action and reaction.
