@@ -318,3 +318,13 @@ describe("the GM's end of the GM link", () => {
     expect(takeTurn(boot(root), "One").text).toMatch(/player's turn \(rev 1\)/);
   });
 });
+
+describe("seededRng", () => {
+  it("gives the same dice for the same seed", async () => {
+    const { seededRng } = await import("./commands");
+    const a = seededRng(42);
+    const b = seededRng(42);
+    expect([a(), a(), a()]).toEqual([b(), b(), b()]);
+    expect(rollDice("1d10", undefined, seededRng(7))).toBe(rollDice("1d10", undefined, seededRng(7)));
+  });
+});

@@ -5,7 +5,7 @@
  * lines added to the session's log.
  */
 
-import { readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseSessionLogBlock } from "lib/domains/session-log";
 import { effectLine, effectWarnings, openEffects } from "lib/domains/session-log/effects";
@@ -199,18 +199,31 @@ export async function gmPlay(
   }
   destination(o.into);
   const before = context(ctx, s, o.into);
-  const played = playCard(screen, card, before, pairs(o.set), o.pick);
+  // A card that waits for a pick keeps its dice: played again with the same
+  // --set, it rolls the same numbers, so a pick can't be used to re-roll.
+  const key = JSON.stringify({ card: card.name, set: [...o.set].sort(), into: o.into ?? "log", nth: o.nth });
+  const pending = readPending(ctx, s.file.basename);
+  const seed = pending[key] ?? Math.floor(Math.random() * 2 ** 31);
+  const played = playCard(screen, card, before, pairs(o.set), o.pick, seededRng(seed));
   if (played.lines.every((l) => !l.trim()))
     throw new Error(`"${card.name}" writes nothing with what was given. See its slots: rpg gm play … --dry`);
-  if (played.waiting.length)
+  if (played.waiting.length) {
+    writePending(ctx, s.file.basename, { ...pending, [key]: seed });
     return {
       value: { ...played, written: false },
       text: [
         `"${card.name}" waits for a pick; nothing is written yet. Play it again with the same --set and:`,
         ...played.waiting.map((w) => `  --pick <${w.options.join(" | ")}>     (for: ${w.line.split("[")[0].trim()})`),
         "Picks are taken in order, one --pick for each dropdown as it comes up.",
+        "The dice already rolled are kept: playing it again with the same --set rolls the same numbers.",
       ].join("\n"),
     };
+  }
+  if (key in pending) {
+    const rest = { ...pending };
+    delete rest[key];
+    writePending(ctx, s.file.basename, rest);
+  }
   const done = finishLines(screen, before, played.lines);
   // A draft does not hold the session's log: its questions say the Chaos Factor they were asked at.
   if (!("log" in destination(o.into))) {
@@ -238,6 +251,42 @@ export async function gmPlay(
         : []),
     ].join("\n"),
   };
+}
+
+/** A seeded random stream (mulberry32): the same seed gives the same dice. */
+export function seededRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function pendingPath(ctx: Ctx, session: string): string {
+  return join(ctx.root, ".rpg-backups", "gm-pending", `${session}.json`);
+}
+
+function readPending(ctx: Ctx, session: string): Record<string, number> {
+  const path = pendingPath(ctx, session);
+  if (!existsSync(path)) return {};
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+function writePending(ctx: Ctx, session: string, pending: Record<string, number>): void {
+  const path = pendingPath(ctx, session);
+  if (!Object.keys(pending).length) {
+    if (existsSync(path)) rmSync(path);
+    return;
+  }
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(pending, null, 2));
 }
 
 /**
