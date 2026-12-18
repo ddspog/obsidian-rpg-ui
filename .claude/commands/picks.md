@@ -105,6 +105,10 @@ page from the vault. Below, `rpg` means `./rpg` at the vault's root.
   the rules say.
 - Do not offer what the rules forbid without saying so: a spell whose
   components the party lacks (check `rpg gm inventory`), an activity needing a
-  tool nobody has. Grey it with `blocked` and the reason.
+  tool nobody has. Grey it with `blocked` and the reason. The camp page does
+  this for tools itself: each card's tools line and each activity's "Your
+  tools" say whether the PC is proficient and where the party carries one
+  (carried, in a bag someone carries, with another PC, or none in the party's
+  gear), and an activity whose only tools are known but not carried is greyed.
 - Read the PCs' numbers from the brief and the log (`rpg log`), not memory:
   the sheet's slots are the maximum, the log's spent tags are what is left.

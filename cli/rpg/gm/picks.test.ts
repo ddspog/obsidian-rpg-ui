@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CharacterSheet } from "../commands/character";
+import type { PartyInventory } from "./inventory";
 import { renderPicksPage } from "./picks-page";
 import {
   applyOverlay,
@@ -8,6 +9,8 @@ import {
   checkFor,
   longRestChoices,
   requirementsOf,
+  toolFinder,
+  toolStatus,
   type PicksSpec,
 } from "./picks";
 
@@ -102,6 +105,37 @@ describe("campActivitiesOf", () => {
     expect(checkFor({ dc: 10, ability: "INT", skill: "Alchemist’s Supplies" }, sheet)).toBe(
       "DC 10 INT (Alchemist’s Supplies), not proficient, you +0"
     );
+  });
+});
+
+describe("tools in hand", () => {
+  const inv = {
+    session: "s.md",
+    holders: [
+      { name: "Ana", note: "a.md", rows: [{ path: [], name: "Herbalism Kit" }] },
+      { name: "Bo", note: "b.md", rows: [{ path: [], name: "Cook's Utensils" }] },
+      { name: "Bag", note: "bag.md", carriedBy: "Bo", rows: [{ path: ["Party"], name: "Thieves' Tools" }] },
+    ],
+    changes: [],
+  } as unknown as PartyInventory;
+  const find = toolFinder(inv, "Ana");
+  const acts = campActivitiesOf(NOTE, "x.md");
+  const cook = acts.find((a) => a.name === "Cook")!;
+
+  it("says where the party carries a tool, or that nobody does", () => {
+    expect(find("[[Herbalism Kit]]")).toBe("carried");
+    expect(find("Cook’s Utensils")).toBe("with Bo");
+    expect(find("Thieves’ Tools")).toBe("in Bag (Bo carries it)");
+    expect(find("Smith's Tools")).toBeUndefined();
+    expect(toolStatus("[[Smith's Tools]]", ["[[Smith's Tools]]"], find)).toBe(
+      "Smith's Tools: proficient, none in the party's gear"
+    );
+  });
+
+  it("greys an activity whose tool the PC knows but nobody carries", () => {
+    expect(blockedFor(cook, ["[[Cook's Utensils]]"], "wild", find)).toBeUndefined();
+    const none = toolFinder({ ...inv, holders: [] }, "Ana");
+    expect(blockedFor(cook, ["[[Cook's Utensils]]"], "wild", none)).toMatch(/proficient, but none in the party's gear/);
   });
 });
 

@@ -27,7 +27,7 @@ main{padding:8px 18px 24px;display:grid;gap:16px}
 .card h2{font-size:19px;margin:0}
 .stats{font:12.5px/1.4 system-ui,sans-serif;color:var(--muted)}
 .stats b{color:var(--ink)}
-.tip{font:12px/1.4 system-ui,sans-serif;color:var(--muted);border-left:3px solid var(--line);padding-left:8px;margin:0}
+.tip{font:12px/1.4 system-ui,sans-serif;color:var(--muted);border-left:3px solid var(--line);padding-left:8px;margin:6px 0 10px}
 fieldset{border:0;margin:0;padding:0;min-width:0}
 legend{font:600 11.5px/1.2 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:4px;padding:0}
 .help{font:12px/1.4 system-ui,sans-serif;color:var(--muted);margin:0 0 6px}
@@ -100,8 +100,8 @@ document.getElementById('intro').innerHTML=(S.intro||[]).map(p=>'<p>'+md(p)+'</p
 const cards=document.getElementById('cards');
 for(const pc of S.pcs){const c=document.createElement('article');c.className='card';
   c.innerHTML='<h2>'+esc(pc.name)+'</h2>'+(pc.stats?'<div class="stats">'+md(pc.stats)+'</div>':'');
-  for(const f of pc.fields)c.append(field(pc.id,f));
   if(pc.tip){const t=document.createElement('p');t.className='tip';t.innerHTML=md(pc.tip);c.append(t)}
+  for(const f of pc.fields)c.append(field(pc.id,f));
   cards.append(c)}
 if(!S.pcs.length)cards.remove();
 const party=document.getElementById('party');

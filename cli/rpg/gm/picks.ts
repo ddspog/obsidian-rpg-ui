@@ -26,6 +26,7 @@ import type { Ctx } from "../app";
 import { characterSheet, type CharacterSheet } from "../commands/character";
 import { logState, type LogState } from "../commands/log";
 import { fencesOf } from "../fences";
+import { partyInventory, type PartyInventory } from "./inventory";
 import { partyReactions } from "./reactions";
 import { parse as parseYaml } from "yaml";
 
@@ -305,31 +306,88 @@ const toolKey = (s: string) =>
 
 const TOOLISH = /(tools?|supplies|utensils|kit|gaming set|instrument)\b/i;
 
+/** Where the party carries a tool: "carried" by this PC, "in Kowyn's Bag (Lilith)", "with Talon"; undefined when nobody does. */
+export type ToolFinder = (tool: string) => string | undefined;
+
+export function toolFinder(inv: PartyInventory, pc: string): ToolFinder {
+  const spots: Array<{ key: string; where: string }> = [];
+  for (const h of inv.holders) {
+    const mine = h.name === pc || h.carriedBy === pc;
+    for (const r of h.rows)
+      if (TOOLISH.test(r.name) && !r.qty?.toString().startsWith("0"))
+        spots.push({
+          key: toolKey(r.name),
+          where: mine
+            ? h.name === pc
+              ? "carried"
+              : `in ${h.name}, which you carry`
+            : h.carriedBy
+              ? `in ${h.name} (${h.carriedBy} carries it)`
+              : `with ${h.name}`,
+        });
+  }
+  for (const c of inv.changes)
+    if (TOOLISH.test(c.name) && !c.onNote && !c.depleted && (c.delta ?? 1) > 0)
+      spots.push({ key: toolKey(c.name), where: c.where[0] === pc ? "carried" : `with ${c.where[0]}` });
+  return (tool) => {
+    const k = toolKey(tool);
+    const hit = spots.filter((x) => x.key === k);
+    return hit.find((x) => x.where === "carried")?.where ?? hit[0]?.where;
+  };
+}
+
+/** A tool in words for a PC: proficient or not, and where the party carries one. */
+export function toolStatus(tool: string, tools: string[], find?: ToolFinder): string {
+  const name = tool.replace(/\[\[|\]\]/g, "");
+  const prof = tools.map(toolKey).includes(toolKey(tool)) ? "proficient" : "not proficient";
+  if (!find) return `${name}: ${prof}`;
+  const at = find(tool);
+  return `${name}: ${prof}, ${at ?? "none in the party's gear"}`;
+}
+
 /** Why a PC cannot take an activity now, or undefined. */
-export function blockedFor(a: CampActivity, tools: string[], where: "wild" | "settlement"): string | undefined {
+export function blockedFor(
+  a: CampActivity,
+  tools: string[],
+  where: "wild" | "settlement",
+  find?: ToolFinder
+): string | undefined {
   const req = a.requirement ?? "";
   const all = a.requirements.join("; ");
   if (/settlement|village|town|city/i.test(req) && where !== "settlement") return "needs a settlement";
   if (/\bcontact\b/i.test(req)) return "needs a Contact you can reach";
-  if (/proficien/i.test(req)) {
-    const named = req
-      .replace(/^.*?proficiency (with|in)\s+/i, "")
-      .split(/,\s*|\s+or\s+|\s+and\s+/)
-      .map((t) => t.replace(/[.,]$/, "").trim())
-      .filter((t) => TOOLISH.test(t) && /^[A-Z]/.test(t));
-    if (named.length && !named.some((t) => tools.map(toolKey).includes(toolKey(t))))
-      return `needs ${named.join(" or ")}`;
+  const proficient = (t: string) => tools.map(toolKey).includes(toolKey(t));
+  const unheld = (ts: string[]) => `${ts.join(" or ")}: proficient, but none in the party's gear`;
+  const named = neededTools(a);
+  if (named.length) {
+    if (!named.some(proficient)) return `needs ${named.join(" or ")}`;
+    if (find && !named.some((t) => proficient(t) && find(t))) return unheld(named.filter(proficient));
   }
-  // Every way of doing it is a check with a tool the PC is not proficient with.
-  const toolChecks = a.checks.map((c) => c.skill ?? "").filter((t) => TOOLISH.test(t));
-  if (
-    toolChecks.length &&
-    toolChecks.length === a.checks.length &&
-    !toolChecks.some((t) => tools.map(toolKey).includes(toolKey(t)))
-  )
-    return `needs ${[...new Set(toolChecks)].join(" or ")}`;
+  // Every way of doing it is a check with a tool the PC is not proficient with, or that nobody carries.
+  const toolChecks = [...new Set(a.checks.map((c) => c.skill ?? "").filter((t) => TOOLISH.test(t)))];
+  if (toolChecks.length && toolChecks.length === new Set(a.checks.map((c) => c.skill ?? "")).size) {
+    if (!toolChecks.some(proficient)) return `needs ${toolChecks.join(" or ")}`;
+    if (find && !toolChecks.some((t) => proficient(t) && find(t))) return unheld(toolChecks.filter(proficient));
+  }
+  // "A tool you are proficient with" (Hone Tools): one of them, in hand.
+  if (/tool you are proficient/i.test(all)) {
+    const kits = tools.filter((t) => TOOLISH.test(t));
+    if (!kits.length) return "needs a tool you are proficient with";
+    if (find && !kits.some((t) => find(t))) return "no tool you are proficient with is in the party's gear";
+  }
   if (/\bingredients\b/i.test(all) && /until you have/i.test(a.summary + all)) return "needs ingredients first";
   return undefined;
+}
+
+/** The tools an activity's requirement line names for proficiency ("Proficiency with Cook's Utensils"). */
+export function neededTools(a: CampActivity): string[] {
+  const req = a.requirement ?? "";
+  if (!/proficien/i.test(req)) return [];
+  return req
+    .replace(/^.*?proficiency (with|in)\s+/i, "")
+    .split(/,\s*|\s+or\s+|\s+and\s+/)
+    .map((t) => t.replace(/[.,]$/, "").trim())
+    .filter((t) => TOOLISH.test(t) && /^[A-Z]/.test(t));
 }
 
 const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
@@ -480,18 +538,29 @@ export async function campSpec(ctx: Ctx, ref: string, o: { where?: "wild" | "set
   const root = file.path.split("/")[0];
   const activities = campActivities(ctx, root);
   const where = o.where ?? "wild";
+  const inv = await partyInventory(ctx, ref);
   const pcs: PickPc[] = [];
   for (const p of state.party) {
     const sheet = await characterSheet(ctx, p.note);
     const tools = sheet.traits["Tools"] ?? [];
+    const find = toolFinder(inv, p.name);
     const odds = new Map(activities.map((a) => [a.name, bestOdds(a, sheet)]));
     const campcraft: PickOption[] = activities.map((a) => {
-      const blocked = blockedFor(a, tools, where);
+      const blocked = blockedFor(a, tools, where, find);
       const checks = a.checks.map((c) => checkFor(c, sheet));
+      // Each tool it names or tests with: does this PC know it, and does the party have one?
+      const named = [
+        ...new Set([...neededTools(a), ...a.checks.map((c) => c.skill ?? "").filter((t) => TOOLISH.test(t))]),
+      ];
+      const own = /tool you are proficient/i.test(a.requirements.join(";")) ? tools.filter((t) => TOOLISH.test(t)) : [];
+      const you = [...named, ...own.filter((t) => !named.some((n) => toolKey(n) === toolKey(t)))].map((t) =>
+        toolStatus(t, tools, find)
+      );
       return {
         label: a.name,
         detail: [
           `**Requires:** ${a.requirements.length ? a.requirements.join("; ") : "nothing beyond the rest"}.`,
+          ...(you.length ? [`**Your tools:** ${you.join("; ")}.`] : []),
           checks.length ? `**Check:** ${checks.join("; ")}.` : "**Check:** none.",
           a.summary,
         ].join(" "),
@@ -578,7 +647,7 @@ export async function campSpec(ctx: Ctx, ref: string, o: { where?: "wild" | "set
       id: idOf(p.name),
       name: p.name,
       stats: statsLine(sheet, p),
-      tip: `Tools: ${tools.map((t) => t.replace(/\[\[|\]\]/g, "")).join(", ") || "none"}.`,
+      tip: `Tools: ${tools.map((t) => toolStatus(t, tools, find).replace(/: proficient,/, ":")).join("; ") || "none"}.`,
       fields,
     });
   }
