@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+import type { CharacterSheet } from "../commands/character";
+import { renderPicksPage } from "./picks-page";
+import { applyOverlay, blockedFor, campActivitiesOf, checkFor, longRestChoices, type PicksSpec } from "./picks";
+
+const NOTE = [
+  "---",
+  "tab-name: Roadkill",
+  "---",
+  "# Roadkill",
+  "Intro to the chapter.",
+  "```rpg rule.tab",
+  "name: Cook",
+  "---",
+  "## cook",
+  "**Requirement:** Proficiency with Cook’s Utensils, 1 Ration per party Member. You prepare a hearty meal to fortify the body and soul of your allies. Make a **DC 12 Wisdom (Survival)** Test to find herbs.",
+  "```",
+  "```rpg table.cook-table",
+  "|1|A stew|",
+  "```",
+  "## Crash Course",
+  "**Requirement:** Proficiency with the skill, tool, or weapon you are teaching. You take another under your wing, demonstrating your skill and teaching them to follow your lead for the day.",
+  "## Go Shopping",
+  "**Requirement:** Resting in a village or larger settlement. You restock, going out individually to find the best prices. Make three **DC 8 Charisma (Persuasion)** Tests.",
+  "## J",
+  "`@[[x/]].shallow()`",
+].join("\n");
+
+const sheet = {
+  abilities: [
+    { ability: "Wisdom", modifier: 4, saveProficient: true },
+    { ability: "Charisma", modifier: 0, saveProficient: false },
+    { ability: "Intelligence", modifier: 0, saveProficient: false },
+  ],
+  skills: [{ skill: "Survival", modifier: 6 }],
+  traits: { Tools: ["[[Herbalist Tools]]"] },
+  proficiencyBonus: 2,
+} as unknown as CharacterSheet;
+
+describe("campActivitiesOf", () => {
+  const acts = campActivitiesOf(NOTE, "x.md");
+
+  it("finds each activity with prose, not empty letter headings or tables", () => {
+    expect(acts.map((a) => a.name)).toEqual(["Cook", "Crash Course", "Go Shopping"]);
+  });
+
+  it("reads the requirement and the checks", () => {
+    const cook = acts.find((a) => a.name === "Cook")!;
+    expect(cook.requirement).toMatch(/^Proficiency with Cook’s Utensils/);
+    expect(cook.checks).toEqual([{ dc: 12, ability: "WIS", skill: "Survival" }]);
+    expect(cook.summary).not.toMatch(/Requirement|\*\*|A stew/);
+  });
+
+  it("marks what a PC lacks: a tool, a settlement; not a skill or weapon", () => {
+    const by = (n: string) => acts.find((a) => a.name === n)!;
+    expect(blockedFor(by("Cook"), ["[[Herbalist Tools]]"], "wild")).toBe("needs Cook’s Utensils");
+    expect(blockedFor(by("Cook"), ["[[Cook's Utensils]]"], "wild")).toBeUndefined();
+    expect(blockedFor(by("Crash Course"), [], "wild")).toBeUndefined();
+    expect(blockedFor(by("Go Shopping"), [], "wild")).toBe("needs a settlement");
+    expect(blockedFor(by("Go Shopping"), [], "settlement")).toBeUndefined();
+  });
+
+  it("works a check out with the PC's own bonus", () => {
+    expect(checkFor({ dc: 14, ability: "WIS", skill: "Survival" }, sheet)).toBe("DC 14 WIS (Survival), you +6");
+    expect(checkFor({ dc: 10, ability: "INT", skill: "Herbalist Tools" }, sheet)).toBe(
+      "DC 10 INT (Herbalist Tools), you +2"
+    );
+    expect(checkFor({ dc: 10, ability: "INT", skill: "Alchemist’s Supplies" }, sheet)).toBe(
+      "DC 10 INT (Alchemist’s Supplies), not proficient, you +0"
+    );
+  });
+});
+
+describe("longRestChoices", () => {
+  it("keeps a choice made on a long rest, not a use that comes back", () => {
+    expect(longRestChoices("When you long rest, you can switch one of you Known Forms for another.")).toHaveLength(1);
+    expect(longRestChoices("You can change your list of prepared spells as part of a long rest.")).toHaveLength(1);
+    expect(
+      longRestChoices("Once you use this feature, you must complete a short or long rest before you can use it again.")
+    ).toEqual([]);
+    expect(longRestChoices("Once per long rest, you can use a bonus action to assume a guise.")).toEqual([]);
+  });
+});
+
+describe("applyOverlay", () => {
+  const base: PicksSpec = {
+    kind: "camp",
+    title: "Rest",
+    pcs: [
+      {
+        id: "ana",
+        name: "Ana",
+        fields: [
+          { id: "light", label: "Light", kind: "many", options: [] },
+          { id: "note", label: "Notes", kind: "text" },
+        ],
+      },
+    ],
+    questions: [{ id: "food", label: "Food", kind: "text" }],
+    sections: [],
+    copyHeader: "Camp picks",
+  };
+
+  it("puts the scene's fields first, replaces by id, drops what it names", () => {
+    const out = applyOverlay(base, {
+      pcs: {
+        ana: {
+          fields: [
+            { id: "noon", label: "At noon", kind: "one", options: [{ label: "Watch" }] },
+            { id: "note", label: "What else", kind: "text" },
+          ],
+          drop: ["light"],
+        },
+        Bo: { fields: [{ id: "x", label: "X", kind: "text" }] },
+      },
+      questions: [{ id: "tisk", label: "Tisk", kind: "text" }],
+      dropQuestions: ["food"],
+      title: "The rest",
+    });
+    expect(out.title).toBe("The rest");
+    expect(out.pcs[0].fields.map((f) => f.id)).toEqual(["noon", "note"]);
+    expect(out.pcs[0].fields[1].label).toBe("What else");
+    expect(out.pcs.map((p) => p.name)).toEqual(["Ana", "Bo"]);
+    expect(out.questions.map((q) => q.id)).toEqual(["tisk"]);
+  });
+});
+
+describe("renderPicksPage", () => {
+  it("is one page with the spec inside, safe from a closing script tag", () => {
+    const html = renderPicksPage({
+      kind: "ask",
+      title: "Q </script>",
+      pcs: [],
+      questions: [{ id: "q", label: "Why </script><b>?", kind: "text" }],
+      sections: [],
+      copyHeader: "Picks",
+    });
+    expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
+    expect(html.match(/<\/script>/g)).toHaveLength(2);
+    expect(html).toContain("Copy picks");
+    expect(html).not.toMatch(/https?:\/\//);
+  });
+});
