@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { CharacterSheet } from "../commands/character";
 import { renderPicksPage } from "./picks-page";
-import { applyOverlay, blockedFor, campActivitiesOf, checkFor, longRestChoices, type PicksSpec } from "./picks";
+import {
+  applyOverlay,
+  blockedFor,
+  campActivitiesOf,
+  checkFor,
+  longRestChoices,
+  requirementsOf,
+  type PicksSpec,
+} from "./picks";
 
 const NOTE = [
   "---",
@@ -22,6 +30,10 @@ const NOTE = [
   "**Requirement:** Proficiency with the skill, tool, or weapon you are teaching. You take another under your wing, demonstrating your skill and teaching them to follow your lead for the day.",
   "## Go Shopping",
   "**Requirement:** Resting in a village or larger settlement. You restock, going out individually to find the best prices. Make three **DC 8 Charisma (Persuasion)** Tests.",
+  "## Forage",
+  "Banquets can be found in the wilderness for those who know where to look. Make a **DC 14 Wisdom (Survival)** or **Intelligence (Nature)** Test to identify safe herbs.",
+  "## Pray for a Sign",
+  "You spend a quiet moment praying to your god, asking for a sign to lead you. Make an **Intelligence** or **Wisdom (Religion)** Test to plead with the chosen deity.",
   "## J",
   "`@[[x/]].shallow()`",
 ].join("\n");
@@ -41,7 +53,7 @@ describe("campActivitiesOf", () => {
   const acts = campActivitiesOf(NOTE, "x.md");
 
   it("finds each activity with prose, not empty letter headings or tables", () => {
-    expect(acts.map((a) => a.name)).toEqual(["Cook", "Crash Course", "Go Shopping"]);
+    expect(acts.map((a) => a.name)).toEqual(["Cook", "Crash Course", "Go Shopping", "Forage", "Pray For A Sign"]);
   });
 
   it("reads the requirement and the checks", () => {
@@ -49,6 +61,26 @@ describe("campActivitiesOf", () => {
     expect(cook.requirement).toMatch(/^Proficiency with Cook’s Utensils/);
     expect(cook.checks).toEqual([{ dc: 12, ability: "WIS", skill: "Survival" }]);
     expect(cook.summary).not.toMatch(/Requirement|\*\*|A stew/);
+  });
+
+  it("gives a second way of a check the first one's DC, and reads either ability", () => {
+    const by = (n: string) => acts.find((a) => a.name === n)!;
+    expect(by("Forage").checks).toEqual([
+      { dc: 14, ability: "WIS", skill: "Survival" },
+      { dc: 14, ability: "INT", skill: "Nature" },
+    ]);
+    expect(by("Pray For A Sign").checks).toEqual([
+      { ability: "INT", skill: "Religion" },
+      { ability: "WIS", skill: "Religion" },
+    ]);
+  });
+
+  it("lists what each activity needs, from its line, its prose and its tools", () => {
+    const by = (n: string) => acts.find((a) => a.name === n)!;
+    expect(by("Cook").requirements.join("; ")).toMatch(/Cook’s Utensils/);
+    expect(by("Go Shopping").requirements.join("; ")).toMatch(/settlement/);
+    expect(by("Pray For A Sign").requirements.length).toBeGreaterThan(0);
+    expect(requirementsOf("You will need a bow and some arrows.", undefined, [])).toEqual(["a bow and some arrows"]);
   });
 
   it("marks what a PC lacks: a tool, a settlement; not a skill or weapon", () => {
@@ -62,6 +94,8 @@ describe("campActivitiesOf", () => {
 
   it("works a check out with the PC's own bonus", () => {
     expect(checkFor({ dc: 14, ability: "WIS", skill: "Survival" }, sheet)).toBe("DC 14 WIS (Survival), you +6");
+    // A skill tested with another ability keeps its proficiency on that ability's modifier.
+    expect(checkFor({ ability: "CHA", skill: "Survival" }, sheet)).toBe("DC by table or GM, CHA (Survival), you +2");
     expect(checkFor({ dc: 10, ability: "INT", skill: "Herbalist Tools" }, sheet)).toBe(
       "DC 10 INT (Herbalist Tools), you +2"
     );
@@ -122,6 +156,40 @@ describe("applyOverlay", () => {
     expect(out.pcs[0].fields[1].label).toBe("What else");
     expect(out.pcs.map((p) => p.name)).toEqual(["Ana", "Bo"]);
     expect(out.questions.map((q) => q.id)).toEqual(["tisk"]);
+  });
+});
+
+describe("applyOverlay recommendations", () => {
+  it("replaces the odds-only picks with the GM's, each with its reason, and greys what the scene rules out", () => {
+    const base: PicksSpec = {
+      kind: "camp",
+      title: "Rest",
+      pcs: [
+        {
+          id: "ana",
+          name: "Ana",
+          fields: [
+            {
+              id: "campcraft",
+              label: "Campcraft",
+              kind: "one",
+              options: [{ label: "Forage", recommended: true, why: "odds" }, { label: "Scope" }, { label: "Roadkill" }],
+            },
+          ],
+        },
+      ],
+      questions: [],
+      sections: [],
+      copyHeader: "Camp picks",
+    };
+    const out = applyOverlay(base, {
+      tweak: { campcraft: { Roadkill: { blocked: "done while travelling" } } },
+      pcs: { Ana: { recommend: { campcraft: [{ label: "Scope", why: "the tower is in sight" }] } } },
+    });
+    const opts = out.pcs[0].fields[0].options!;
+    expect(opts.find((o) => o.label === "Scope")).toMatchObject({ recommended: true, why: "the tower is in sight" });
+    expect(opts.find((o) => o.label === "Forage")?.recommended).toBeUndefined();
+    expect(opts.find((o) => o.label === "Roadkill")?.blocked).toBe("done while travelling");
   });
 });
 

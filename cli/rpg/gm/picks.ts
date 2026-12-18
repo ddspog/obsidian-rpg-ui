@@ -38,6 +38,8 @@ export interface PickOption {
   /** Why it cannot be chosen now ("needs Cook's Utensils"): shown greyed, still pickable. */
   blocked?: string;
   recommended?: boolean;
+  /** Why it is recommended (shown under it, and recommended options are listed first). */
+  why?: string;
 }
 
 export interface PickField {
@@ -92,10 +94,23 @@ export interface PicksOverlay {
   sections?: PickSection[];
   /** Added before the built ones (a question of the same id is replaced where it stands). */
   questions?: PickField[];
+  /** Changes to built options, by field id then option label, for every PC (a PC's own `tweak` wins). */
+  tweak?: Record<string, Record<string, Partial<PickOption>>>;
   /** Built party questions to leave out, by id (camp: food, fire). */
   dropQuestions?: string[];
   /** By PC name (any case): fields replaced by id or added at the top of the card; `drop` removes built fields by id. */
-  pcs?: Record<string, { stats?: string; tip?: string; fields?: PickField[]; drop?: string[] }>;
+  pcs?: Record<
+    string,
+    {
+      stats?: string;
+      tip?: string;
+      fields?: PickField[];
+      drop?: string[];
+      tweak?: Record<string, Record<string, Partial<PickOption>>>;
+      /** Replaces the odds-only recommendations of a field: the labels to recommend, each with its reason. */
+      recommend?: Record<string, Array<{ label: string; why: string }>>;
+    }
+  >;
   copyHeader?: string;
 }
 
@@ -105,8 +120,71 @@ export interface CampActivity {
   name: string;
   source: string;
   summary: string;
+  /** The book's own **Requirement:** line, when it has one. */
   requirement?: string;
-  checks: Array<{ dc: number; ability: string; skill?: string }>;
+  /** Everything it needs, from that line, the prose ("you will need…"), the tools its checks use, and what it works on. */
+  requirements: string[];
+  /** `dc` is absent when a table or the GM sets it (Hunt, Pray for a Sign). */
+  checks: Array<{ dc?: number; ability: string; skill?: string }>;
+}
+
+/** What an activity works on, said in its prose rather than in a requirement line. */
+const CUES: Array<[RegExp, string]> = [
+  [/animals? (under your care|companions?)/i, "animals with the party to care for"],
+  [/\bvehicle\b/i, "a vehicle"],
+  [/in front of an audience/i, "an audience"],
+  [/Gaming Sets?/, "a gaming set"],
+  [/burying the dead|the deceased/i, "someone dead to mourn, and their body or grave"],
+  [/leaving someone important behind|loved ones/i, "someone to write to, and a way to send the letter"],
+  [/praying to your god|any deity/i, "a god to pray to"],
+  [/hunting with a bow, trapping, or fishing/i, "a bow, traps or fishing gear, and game nearby"],
+  [/using an appropriate set of tools/i, "a set of tools fit for the art"],
+  [/using appropriate tools/i, "tools fit for the repair"],
+  [/creating a ramshackle version of Adventuring Gear/i, "scrap to build from"],
+  [/a Tool that you are proficient in/i, "a tool you are proficient with"],
+  [/When you create a piece of art/i, "a piece of art you made (Artistic Expression)"],
+  [
+    /assist such an unfortunate individual/i,
+    "someone suffering a curse, disease, exhaustion, poison or another lasting effect",
+  ],
+  [/update a journal/i, "a journal and something to write with"],
+  [/consult your tomes, visit a library/i, "books, locals or buildings to learn from"],
+  [/hunt while travelling/i, "done while travelling through wilderness, not during the rest (with the GM's approval)"],
+  [/a party member or ally willing to learn/i, "someone willing to learn"],
+];
+
+/** The needs that come from the situation (what the activity works on), not from the PC's sheet. */
+export const situational = (r: string) =>
+  CUES.some(([, need]) => need === r && !/journal|tool you are proficient/.test(need));
+
+/** The needs of an activity, in short phrases, without repeats. */
+export function requirementsOf(prose: string, explicit: string | undefined, checks: CampActivity["checks"]): string[] {
+  const out: string[] = [];
+  const add = (r: string) => {
+    const t = r.replace(/\s+/g, " ").replace(/\.$/, "").trim();
+    if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
+  };
+  if (explicit) explicit.split(/,\s*(?=\d|[A-Z])/).forEach(add);
+  for (const s of sentences(prose.replace(/\*+/g, ""))) {
+    let m = s.match(/you will need (?:two things: )?(.+?)\.?$/i) ?? s.match(/^you need (.+?)\.?$/i);
+    if (m) {
+      m[1].split(/,\s*|\s+and\s+(?=the |\d|[A-Z])/).forEach((x) => add(x.replace(/^(the )?equivalent of /, "")));
+      continue;
+    }
+    m = s.match(/cannot undertake this (?:Campcraft )?Activity until you have ([^,.]+)/i);
+    if (m) add(m[1]);
+  }
+  const tools = checks.map((c) => c.skill ?? "").filter((t) => TOOLISH.test(t));
+  // The tools its checks use, unless the requirement line already names tools.
+  if (!(explicit && TOOLISH.test(explicit))) {
+    if (tools.length && tools.length === checks.length) add([...new Set(tools)].join(" or "));
+    else if (tools.length) add(`for some ways of doing it: ${[...new Set(tools)].join(", ")}`);
+  }
+  for (const [re, need] of CUES) if (re.test(prose)) add(need);
+  // A line that names a tool already listed by a check says it again.
+  return out.filter(
+    (r, i) => !out.some((o, j) => j !== i && o.length > r.length && o.toLowerCase().includes(r.toLowerCase()))
+  );
 }
 
 const ABILITY: Record<string, string> = {
@@ -159,14 +237,33 @@ export function campActivitiesOf(text: string, source: string): CampActivity[] {
     const name = titleCase(head.trim().replace(/^\d+\.\s*/, ""));
     if (body.length < 80 || /^the gm\b/i.test(body)) continue;
     const req = body.match(/\*\*Requirements?:?\*\*:?\s*([^.]*\.)/i)?.[1]?.trim();
-    const prose = body.replace(/\*\*Requirements?:?\*\*:?\s*[^.]*\.\s*/i, "");
+    const prose = body
+      .replace(/\*\*Requirements?:?\*\*:?\s*[^.]*\.\s*/i, "")
+      // A DC broken over two lines: "**DC** **14 Charisma**".
+      .replace(/\*\*DC\*\*\s*\*\*(\d+)/g, "**DC $1");
     const checks: CampActivity["checks"] = [];
     for (const m of prose.matchAll(
-      /\*\*DC (\d+) (Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\b(?:\*\*)?(?: or \*\*\w+)?\s*\(?([^)*]*)/g
+      /\*\*(?:DC (\d+) )?(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\b(?:\*\*)?(?: or \*\*(\w+))?\s*\(?([^)*]*)/g
     )) {
-      const skill = m[3].replace(/\*\*/g, "").split(",")[0].trim();
-      const c = { dc: Number(m[1]), ability: ABILITY[m[2].toLowerCase()], ...(skill ? { skill } : {}) };
-      if (!checks.some((x) => x.dc === c.dc && x.ability === c.ability && x.skill === c.skill)) checks.push(c);
+      // "**Intelligence** or **Wisdom (Religion)**": the first is a lead-in to the second.
+      if (!m[1] && !m[4].trim()) continue;
+      const before = prose.slice(Math.max(0, m.index! - 40), m.index);
+      // The other side of an opposed check ("…Test against the other players' Wisdom (Insight)").
+      if (!m[1] && /against\b[^.]*$/i.test(before)) continue;
+      const skill = m[4].replace(/\*\*/g, "").split(",")[0].trim();
+      // "**DC 14 Wisdom (Survival)** or **Intelligence (Nature)**": the second shares the DC.
+      const shared = !m[1] && /(?:,|\bor)\s*$/.test(before) ? checks[checks.length - 1]?.dc : undefined;
+      const dc = m[1] ? Number(m[1]) : shared;
+      // "Intelligence or **Wisdom (Religion)": either ability with that skill.
+      const abilities = [m[2], m[3]].filter((a): a is string => !!a && !!ABILITY[a.toLowerCase()]);
+      for (const a of abilities) {
+        const c = {
+          ...(dc !== undefined ? { dc } : {}),
+          ability: ABILITY[a.toLowerCase()],
+          ...(skill ? { skill } : {}),
+        };
+        if (!checks.some((x) => x.dc === c.dc && x.ability === c.ability && x.skill === c.skill)) checks.push(c);
+      }
     }
     const summary = sentences(prose.replace(/\*+|(?<!\w)_|_(?!\w)/g, ""))
       .slice(0, 3)
@@ -176,6 +273,7 @@ export function campActivitiesOf(text: string, source: string): CampActivity[] {
       source,
       summary: summary.length > 340 ? `${summary.slice(0, 339)}…` : summary,
       ...(req ? { requirement: req } : {}),
+      requirements: requirementsOf(prose, req, checks),
       checks,
     });
   }
@@ -210,6 +308,7 @@ const TOOLISH = /(tools?|supplies|utensils|kit|gaming set|instrument)\b/i;
 /** Why a PC cannot take an activity now, or undefined. */
 export function blockedFor(a: CampActivity, tools: string[], where: "wild" | "settlement"): string | undefined {
   const req = a.requirement ?? "";
+  const all = a.requirements.join("; ");
   if (/settlement|village|town|city/i.test(req) && where !== "settlement") return "needs a settlement";
   if (/\bcontact\b/i.test(req)) return "needs a Contact you can reach";
   if (/proficien/i.test(req)) {
@@ -221,26 +320,85 @@ export function blockedFor(a: CampActivity, tools: string[], where: "wild" | "se
     if (named.length && !named.some((t) => tools.map(toolKey).includes(toolKey(t))))
       return `needs ${named.join(" or ")}`;
   }
+  // Every way of doing it is a check with a tool the PC is not proficient with.
+  const toolChecks = a.checks.map((c) => c.skill ?? "").filter((t) => TOOLISH.test(t));
+  if (
+    toolChecks.length &&
+    toolChecks.length === a.checks.length &&
+    !toolChecks.some((t) => tools.map(toolKey).includes(toolKey(t)))
+  )
+    return `needs ${[...new Set(toolChecks)].join(" or ")}`;
+  if (/\bingredients\b/i.test(all) && /until you have/i.test(a.summary + all)) return "needs ingredients first";
   return undefined;
 }
 
 const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
-/** A check in words with the PC's bonus: "DC 14 WIS (Survival), you +6". */
-export function checkFor(c: CampActivity["checks"][number], sheet: CharacterSheet): string {
+/** The ability each skill is usually tested with, to move a skill's bonus onto another ability. */
+const SKILL_ABILITY: Record<string, string> = {
+  acrobatics: "DEX",
+  "animal handling": "WIS",
+  arcana: "INT",
+  athletics: "STR",
+  deception: "CHA",
+  history: "INT",
+  insight: "WIS",
+  intimidation: "CHA",
+  investigation: "INT",
+  medicine: "WIS",
+  nature: "INT",
+  perception: "WIS",
+  performance: "CHA",
+  persuasion: "CHA",
+  religion: "INT",
+  "sleight of hand": "DEX",
+  stealth: "DEX",
+  survival: "WIS",
+};
+
+/** A check's bonus for a PC, and how to name it ("WIS (Survival)", "INT (Tinker's Tools), not proficient"). */
+export function bonusFor(c: CampActivity["checks"][number], sheet: CharacterSheet): { bonus?: number; tag: string } {
   const ab = sheet.abilities.find((a) => a.ability.toUpperCase().startsWith(c.ability));
   let bonus = ab?.modifier;
   let tag = c.skill ? `${c.ability} (${c.skill})` : c.ability;
   if (c.skill) {
     const sk = sheet.skills.find((s) => s.skill.toLowerCase() === c.skill!.toLowerCase());
-    if (sk?.modifier !== undefined) bonus = sk.modifier;
-    else if (TOOLISH.test(c.skill)) {
+    if (sk?.modifier !== undefined) {
+      // "Wisdom (Religion)": the skill's proficiency on another ability's modifier.
+      const usual = SKILL_ABILITY[c.skill.toLowerCase()];
+      const usualMod = sheet.abilities.find((a) => a.ability.toUpperCase().startsWith(usual ?? "?"))?.modifier;
+      bonus =
+        usual && usual !== c.ability && usualMod !== undefined && ab?.modifier !== undefined
+          ? sk.modifier - usualMod + ab.modifier
+          : sk.modifier;
+    } else if (TOOLISH.test(c.skill)) {
       const has = (sheet.traits["Tools"] ?? []).map(toolKey).includes(toolKey(c.skill));
       if (has && bonus !== undefined) bonus += sheet.proficiencyBonus ?? 0;
       if (!has) tag += ", not proficient";
     }
   }
-  return `DC ${c.dc} ${tag}${bonus !== undefined ? `, you ${signed(bonus)}` : ""}`;
+  return { bonus, tag };
+}
+
+/** A check in words with the PC's bonus: "DC 14 WIS (Survival), you +6". */
+export function checkFor(c: CampActivity["checks"][number], sheet: CharacterSheet): string {
+  const { bonus, tag } = bonusFor(c, sheet);
+  return `${c.dc !== undefined ? `DC ${c.dc}` : "DC by table or GM,"} ${tag}${bonus !== undefined ? `, you ${signed(bonus)}` : ""}`;
+}
+
+/** The chance a d20 + bonus meets the DC (a 1 and a 20 are not automatic on a check). */
+export const chanceOf = (dc: number, bonus: number) => Math.min(1, Math.max(0, (21 - (dc - bonus)) / 20));
+
+/** The PC's best odds on an activity: the check (of its ways of doing it) most likely to succeed. */
+export function bestOdds(a: CampActivity, sheet: CharacterSheet): { chance: number; check: string } | undefined {
+  let best: { chance: number; check: string } | undefined;
+  for (const c of a.checks) {
+    const { bonus } = bonusFor(c, sheet);
+    if (c.dc === undefined || bonus === undefined) continue;
+    const chance = chanceOf(c.dc, bonus);
+    if (!best || chance > best.chance) best = { chance, check: checkFor(c, sheet) };
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------- sheets
@@ -326,21 +484,34 @@ export async function campSpec(ctx: Ctx, ref: string, o: { where?: "wild" | "set
   for (const p of state.party) {
     const sheet = await characterSheet(ctx, p.note);
     const tools = sheet.traits["Tools"] ?? [];
+    const odds = new Map(activities.map((a) => [a.name, bestOdds(a, sheet)]));
     const campcraft: PickOption[] = activities.map((a) => {
       const blocked = blockedFor(a, tools, where);
       const checks = a.checks.map((c) => checkFor(c, sheet));
       return {
         label: a.name,
         detail: [
-          a.requirement ? `**Requires:** ${a.requirement}` : "",
-          checks.length ? `**Check:** ${checks.join("; ")}.` : "",
+          `**Requires:** ${a.requirements.length ? a.requirements.join("; ") : "nothing beyond the rest"}.`,
+          checks.length ? `**Check:** ${checks.join("; ")}.` : "**Check:** none.",
           a.summary,
-        ]
-          .filter(Boolean)
-          .join(" "),
+        ].join(" "),
         ...(blocked ? { blocked } : {}),
       };
     });
+    // By the odds alone: the two open activities this PC is likeliest to pull off. The GM's
+    // overlay gives the reasons that come from the scene, and replaces these where it says.
+    const byOdds = campcraft
+      .filter((o) => !o.blocked && odds.get(o.label))
+      // Odds alone can't tell whether there is a vehicle to mend or a grave to tend: leave those to the GM.
+      .filter((o) => !activities.find((a) => a.name === o.label)!.requirements.some(situational))
+      .sort((x, y) => odds.get(y.label)!.chance - odds.get(x.label)!.chance)
+      .filter((o) => odds.get(o.label)!.chance >= 0.5)
+      .slice(0, 2);
+    for (const o of byOdds) {
+      const b = odds.get(o.label)!;
+      o.recommended = true;
+      o.why = `Your best odds: ${b.check} (${Math.round(b.chance * 100)}%).`;
+    }
     const choices = sheet.features.flatMap((src) =>
       src.features.flatMap((f) =>
         longRestChoices(f.text ?? "").map((s) => ({ label: f.name.replace(/^__auto_\d+$/, src.source), detail: s }))
@@ -572,6 +743,29 @@ const byId = <T extends { id: string }>(base: T[], add: T[] = [], newFirst = fal
   return newFirst ? [...fresh, ...out] : [...out, ...fresh];
 };
 
+/** A field with the overlay's changes to its options; a `recommend` list replaces the odds-only picks. */
+function tweakField(
+  f: PickField,
+  all: Record<string, Partial<PickOption>> | undefined,
+  mine: Record<string, Partial<PickOption>> | undefined,
+  recommend: Array<{ label: string; why: string }> | undefined
+): PickField {
+  if (!f.options || (!all && !mine && !recommend)) return f;
+  const options = f.options.map((op) => {
+    let out: PickOption = { ...op, ...(all?.[op.label] ?? {}), ...(mine?.[op.label] ?? {}) };
+    if (recommend) {
+      const r = recommend.find((x) => x.label.toLowerCase() === op.label.toLowerCase());
+      out = { ...out, recommended: r ? true : undefined, why: r?.why };
+      if (!r) {
+        delete out.recommended;
+        delete out.why;
+      }
+    }
+    return out;
+  });
+  return { ...f, options };
+}
+
 export function applyOverlay(spec: PicksSpec, o: PicksOverlay): PicksSpec {
   const sections = [...spec.sections];
   for (const s of o.sections ?? []) {
@@ -581,19 +775,14 @@ export function applyOverlay(spec: PicksSpec, o: PicksOverlay): PicksSpec {
   }
   const pcs = spec.pcs.map((pc) => {
     const key = Object.keys(o.pcs ?? {}).find((k) => k.toLowerCase() === pc.name.toLowerCase() || idOf(k) === pc.id);
-    if (!key) return pc;
-    const x = o.pcs![key];
-    return {
-      ...pc,
-      ...(x.stats ? { stats: x.stats } : {}),
-      ...(x.tip ? { tip: x.tip } : {}),
-      // What the scene asks of this PC comes before the usual fields.
-      fields: byId(
-        pc.fields.filter((f) => !(x.drop ?? []).includes(f.id)),
-        x.fields,
-        true
-      ),
-    };
+    const x = key ? o.pcs![key] : {};
+    // What the scene asks of this PC comes before the usual fields.
+    const fields = byId(
+      pc.fields.filter((f) => !(x.drop ?? []).includes(f.id)),
+      x.fields,
+      true
+    ).map((f) => tweakField(f, o.tweak?.[f.id], x.tweak?.[f.id], x.recommend?.[f.id]));
+    return { ...pc, ...(x.stats ? { stats: x.stats } : {}), ...(x.tip ? { tip: x.tip } : {}), fields };
   });
   for (const [name, x] of Object.entries(o.pcs ?? {}))
     if (!pcs.some((p) => p.name.toLowerCase() === name.toLowerCase() || p.id === idOf(name)))

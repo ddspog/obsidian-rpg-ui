@@ -36,6 +36,8 @@ legend{font:600 11.5px/1.2 system-ui,sans-serif;text-transform:uppercase;letter-
 .opt:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
 .opt input{margin:2px 0 0;accent-color:var(--accent)}
 .opt .d{grid-column:2;font-size:12px;color:var(--muted)}
+.opt .w{color:var(--ok);font-weight:600}
+.opt.recd{border-left:3px solid var(--ok)}
 .opt.on{background:color-mix(in srgb,var(--accent) 14%,transparent)}
 .opt.blocked .n{color:var(--muted)}
 .why{font:600 10.5px system-ui,sans-serif;color:var(--warn);margin-left:6px;text-transform:uppercase;letter-spacing:.03em}
@@ -72,13 +74,13 @@ function field(scope,f){
   const k=init(scope,f);const fs=document.createElement('fieldset');
   fs.innerHTML='<legend>'+esc(f.label)+'</legend>'+(f.help?'<p class="help">'+md(f.help)+'</p>':'');
   if(f.kind==='text'){const t=document.createElement('textarea');t.placeholder=f.placeholder||'';t.value=P[k];t.oninput=()=>{P[k]=t.value;save()};fs.append(t);return fs}
-  const opts=[...(f.options||[])];if(f.free)opts.push({label:OTHER});
+  const opts=[...(f.options||[]).filter(o=>o.recommended),...(f.options||[]).filter(o=>!o.recommended)];if(f.free)opts.push({label:OTHER});
   if(opts.length>12){const q=document.createElement('input');q.type='text';q.placeholder='Filter…';q.className='filter';q.oninput=()=>{const w=q.value.toLowerCase();box.querySelectorAll('.opt').forEach(o=>o.style.display=o.textContent.toLowerCase().includes(w)?'':'none')};fs.append(q)}
   const box=document.createElement('div');box.className='opts';
   const name=k.replace(/\\W/g,'_');
   for(const o of opts){const on=f.kind==='many'?P[k].includes(o.label):P[k]===o.label;
-    const l=document.createElement('label');l.className='opt'+(on?' on':'')+(o.blocked?' blocked':'');
-    l.innerHTML='<input type="'+(f.kind==='many'?'checkbox':'radio')+'" name="'+name+'"'+(on?' checked':'')+'><span class="n">'+md(o.label)+(o.recommended?'<span class="rec">recommended</span>':'')+(o.blocked?'<span class="why">'+esc(o.blocked)+'</span>':'')+'</span>'+(o.detail?'<span class="d">'+md(o.detail)+'</span>':'');
+    const l=document.createElement('label');l.className='opt'+(on?' on':'')+(o.blocked?' blocked':'')+(o.recommended?' recd':'');
+    l.innerHTML='<input type="'+(f.kind==='many'?'checkbox':'radio')+'" name="'+name+'"'+(on?' checked':'')+'><span class="n">'+md(o.label)+(o.recommended?'<span class="rec">recommended</span>':'')+(o.blocked?'<span class="why">'+esc(o.blocked)+'</span>':'')+'</span>'+(o.why?'<span class="d w">'+md(o.why)+'</span>':'')+(o.detail?'<span class="d">'+md(o.detail)+'</span>':'');
     l.querySelector('input').onchange=e=>{if(f.kind==='many'){P[k]=e.target.checked?[...new Set([...P[k],o.label])]:P[k].filter(x=>x!==o.label)}else P[k]=o.label;
       box.querySelectorAll('.opt').forEach(x=>x.classList.toggle('on',x.querySelector('input').checked));oth.hidden=!(f.kind==='many'?P[k].includes(OTHER):P[k]===OTHER);save()};
     box.append(l)}
