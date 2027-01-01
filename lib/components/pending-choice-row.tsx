@@ -56,6 +56,7 @@ export function PendingChoiceRow({ pending, onToggle, onPick, buyBudget }: Pendi
   const isComposite = category != null && baseName.endsWith(`:${category}`);
   const cleanName = isAuto || isComposite ? (category ?? baseName) : baseName;
   const displayName = `${cleanName}${levelTag}`;
+  if (pending.swap) return <SwapRow pending={pending} onToggle={onToggle} />;
   const isAsi = choose?.type === "asi";
   // A feature may carry both `buy:` (for its feature.choice options) AND
   // an inline `choose:` (for a sibling traits pick). The resolver emits
@@ -102,6 +103,47 @@ export function PendingChoiceRow({ pending, onToggle, onPick, buyBudget }: Pendi
         ) : (
           <TraitsOptions pending={pending} onToggle={onToggle} />
         ))}
+    </aside>
+  );
+}
+
+/** An optional swap: the feature stays as it is unless the player takes an
+ *  option. Each button says whether it replaces something or is added. */
+function SwapRow({ pending, onToggle }: { pending: PendingChoice; onToggle?: (option: string) => void }) {
+  const host = pending.feature.name.replace(/^Swap:/, "");
+  return (
+    <aside className="rpg-feature-pending rpg-feature-pending-swap" aria-label={`Optional swaps for ${host}`}>
+      <p>
+        options for <em>{host}</em>
+      </p>
+      <menu aria-label="Choice Options">
+        {pending.options.map((o) => {
+          const raw = o.name ?? "(unnamed)";
+          const targets = Array.isArray(o.replaces) ? o.replaces : o.replaces ? [o.replaces] : [];
+          const others = targets.filter((t) => t !== host);
+          const effect =
+            targets.length === 0
+              ? "adds to it"
+              : targets.includes(host)
+                ? others.length > 0
+                  ? `replaces it and ${others.join(", ")}`
+                  : "replaces it"
+                : `replaces ${others.join(", ")}`;
+          return (
+            <li key={raw}>
+              <button
+                type="button"
+                aria-pressed={pending.picked.includes(raw)}
+                disabled={!onToggle}
+                onClick={() => onToggle?.(raw)}
+              >
+                {optionLabel(raw)}
+                <small className="rpg-feature-pending-buy-cost"> · {effect}</small>
+              </button>
+            </li>
+          );
+        })}
+      </menu>
     </aside>
   );
 }

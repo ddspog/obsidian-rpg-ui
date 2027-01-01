@@ -729,6 +729,8 @@ export interface FeatureChoiceOption {
   link?: string;
   cost?: number;
   features?: FeatureDetails[];
+  /** Features this option takes the place of. */
+  replaces?: string | string[];
   uses_resource?: string;
   choose?: ChooseSpec;
 }
@@ -865,6 +867,8 @@ export interface PendingChoice {
   options: FeatureChoiceOption[];
   picked: string[];
   remaining: number;
+  /** An optional swap: nothing is owed, and picks live under `Swap:<feature>`. */
+  swap?: boolean;
 }
 
 export interface ResolvedSource {
@@ -875,6 +879,7 @@ export interface ResolvedSource {
   level?: number;
   features: FeatureDetails[];
   pendingChoices: PendingChoice[];
+  swaps?: PendingChoice[];
   baseTraits: Record<string, string[]>;
   leveledTraits: Record<string, string[]>;
   traitsByLevel: Record<number, Record<string, string[]>>;
@@ -887,6 +892,7 @@ export interface ResolvedView {
   sources: ResolvedSource[];
   traits: Record<string, string[]>;
   pendingChoices: PendingChoice[];
+  swaps?: PendingChoice[];
   tables: Record<string, TableDef>;
   casters: ResolvedCaster[];
 }

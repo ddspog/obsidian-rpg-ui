@@ -1052,6 +1052,12 @@ export interface FeatureChoiceOption {
    */
   cost?: number;
   features?: FeatureDetails[];
+  /**
+   * Features (by `name`) this option takes the place of when its parent has
+   * neither `pick:` nor `buy:`. Taking the option removes them from the sheet;
+   * without `replaces:` the option is added next to its parent.
+   */
+  replaces?: string | string[];
   /** Optional reference to a `feature.resource` by name. */
   uses_resource?: string;
   /** Unified resource declarations granted by picking this option (shared
@@ -1164,6 +1170,8 @@ export interface PendingChoice {
   options: FeatureChoiceOption[];
   picked: string[];
   remaining: number;
+  /** An optional swap: nothing is owed, and picks live under `Swap:<feature>`. */
+  swap?: boolean;
 }
 
 export interface ResolvedSource {
@@ -1177,6 +1185,8 @@ export interface ResolvedSource {
   /** Features that apply at the character's level (already filtered). */
   features: FeatureDetails[];
   pendingChoices: PendingChoice[];
+  /** Features on this source whose options are optional swaps or add-ons. */
+  swaps?: PendingChoice[];
   /**
    * Traits contributed by features that don't carry an explicit `level:`
    * (the base rules of a class / lineage / heritage / background / talent).
@@ -1220,6 +1230,8 @@ export interface ResolvedView {
   traits: Record<string, string[]>;
   /** Flat list of every pending choice across sources. */
   pendingChoices: PendingChoice[];
+  /** Flat list of every optional swap across sources, taken or not. */
+  swaps?: PendingChoice[];
   /**
    * Every table from every loaded source, keyed both by `<source>:<name>`
    * (fully qualified) and by bare `<name>` (latest-wins when multiple sources

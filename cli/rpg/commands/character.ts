@@ -51,6 +51,8 @@ export interface CharacterSheet {
   traits: Record<string, string[]>;
   features: Array<{ source: string; kind: string; level?: number; features: Array<{ name: string; text?: string }> }>;
   pendingChoices: Array<{ source: string; feature: string; remaining: number; options: string[] }>;
+  /** Optional swaps and add-ons the character's features offer. */
+  swaps: Array<{ source: string; feature: string; options: string[]; picked: string[] }>;
   casters: Array<{ source: string; ability: string; level: number; slots: number[] }>;
   /** The sheet's spell lists (its `character.spells` block): each caster's cantrips, prepared spells and rituals. */
   spells: SpellList[];
@@ -138,6 +140,12 @@ export async function characterSheet(ctx: Ctx, ref: string): Promise<CharacterSh
           features: Array<{ name: string; text?: string }>;
         }>;
         traits?: Record<string, string[]>;
+        swaps?: Array<{
+          source: string;
+          feature: { name: string };
+          options: Array<{ name?: string }>;
+          picked: string[];
+        }>;
         pendingChoices?: Array<{
           source: string;
           feature: { name: string };
@@ -225,6 +233,12 @@ export async function characterSheet(ctx: Ctx, ref: string): Promise<CharacterSh
       kind: s.kind,
       level: s.level,
       features: s.features.map((f) => ({ name: f.name, ...(f.text ? { text: f.text.trim() } : {}) })),
+    })),
+    swaps: (view?.swaps ?? []).map((p) => ({
+      source: p.source,
+      feature: p.feature.name.replace(/^Swap:/, ""),
+      options: p.options.map((o) => o.name ?? ""),
+      picked: p.picked,
     })),
     pendingChoices: (view?.pendingChoices ?? []).map((p) => ({
       source: p.source,
@@ -338,6 +352,14 @@ export function renderCharacter(s: CharacterSheet): string {
     lines.push("## Choices still to make");
     for (const p of s.pendingChoices)
       lines.push(`- ${p.source} — ${p.feature}: pick ${p.remaining} of ${p.options.join(", ")}`);
+    lines.push("");
+  }
+  if (s.swaps.length) {
+    lines.push("## Optional swaps");
+    for (const p of s.swaps)
+      lines.push(
+        `- ${p.source} — ${p.feature}: ${p.options.map((o) => (p.picked.includes(o) ? `${o} (taken)` : o)).join(", ")}`
+      );
     lines.push("");
   }
   if (s.inventory) lines.push("## Inventory", "```yaml", JSON.stringify(s.inventory, null, 1), "```", "");

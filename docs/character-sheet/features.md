@@ -46,24 +46,43 @@ As a bonus action, magically assume the shape of a beast you have seen before.
 
 Key properties on `rpg feature.details`:
 
-| Property | Purpose |
-| --- | --- |
-| `name`, `subtitle`, `heading` | Feature title, source/level subtitle, and heading level when rendered in its compendium note. |
-| `level`, `levels` | Minimum class/character level, or tiered upgrades at higher levels. |
-| `traits` | Mechanical grants applied to the collector: skill/save/tool/weapon/armor proficiencies, expertise, darkvision, resistances, immunities, speed, or AC formulas. |
+| Property                                           | Purpose                                                                                                                                                                                                    |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `subtitle`, `heading`                      | Feature title, source/level subtitle, and heading level when rendered in its compendium note.                                                                                                              |
+| `level`, `levels`                                  | Minimum class/character level, or tiered upgrades at higher levels.                                                                                                                                        |
+| `traits`                                           | Mechanical grants applied to the collector: skill/save/tool/weapon/armor proficiencies, expertise, darkvision, resistances, immunities, speed, or AC formulas.                                             |
 | `action`, `bonus`, `reaction`, `active`, `passive` | Action-economy aspects that determine how the feature categorizes on the sheet and emits cards in `rpg log`. Supports `toggle: true` and `modifies:`—see [Passives & Toggles](../passives-and-toggles.md). |
-| `roll` | Attack, save DC, damage, or healing specification surfaced in `character.rolls` and session-log action cards. |
-| `resources` / `uses` + `recovery` | Tracked charges, clocks, tracks, or dials (`short rest`, `long rest`, `1/day`), synchronized between the sheet and `[PC/Resource-1]` tags in `rpg log`. |
-| `choose` | Interactive selection prompt (`pick` count, inline options, or `@[[folder/]]` query for skills, languages, talents, spells, or beast forms). |
-| `spellcasting` | Declares caster progression (`full`, `half`, `third`), spellcasting ability, ritual casting, and spell list. |
+| `roll`                                             | Attack, save DC, damage, or healing specification surfaced in `character.rolls` and session-log action cards.                                                                                              |
+| `resources` / `uses` + `recovery`                  | Tracked charges, clocks, tracks, or dials (`short rest`, `long rest`, `1/day`), synchronized between the sheet and `[PC/Resource-1]` tags in `rpg log`.                                                    |
+| `choose`                                           | Interactive selection prompt (`pick` count, inline options, or `@[[folder/]]` query for skills, languages, talents, spells, or beast forms).                                                               |
+| `spellcasting`                                     | Declares caster progression (`full`, `half`, `third`), spellcasting ability, ritual casting, and spell list.                                                                                               |
 
 ### Other `rpg feature.*` Variants
 
-- **`rpg feature.choice`** — Standalone selectable option group (such as lineage sub-options, fighting styles, or pact boons).
+- **`rpg feature.choice`** — Standalone selectable option group (such as lineage sub-options, fighting styles, or pact boons). Its `parent:` names the feature it belongs to. See [Choices and optional swaps](#choices-and-optional-swaps).
 - **`rpg feature.level`** — Level-gated milestone block in class notes summarizing grants and choices at a specific class level.
 - **`rpg feature.danger`** — Environmental hazard, trap, or haunt card (`worldbuilding/dangers/`) with trigger, effect, save/countermeasure, and XP/CR metadata; renderable inline via `@[[Extreme Cold]].danger()`.
 - **`rpg feature.unlock`** — Conditional feature unlocked by story events, boons, or prerequisites.
 - **`rpg feature.gm`** — Game Master Screen cards (oracles, tables, generators, world events, scenes); see [GM Screen & GM Features](../components/feature-gm.md).
+
+### Choices and Optional Swaps
+
+What a `rpg feature.choice` does on a sheet depends on its parent feature:
+
+- The parent has `pick: N` (or `buy:`): the character owes a choice. It shows under **Choices to make** until it is made.
+- The parent has neither: the option is an **optional swap**. Nothing is owed, and the sheet lists it under **Optional swaps**, folded. An option with `replaces:` takes the place of the features it names (one name or a list). An option without it is added next to its parent.
+
+````md
+```rpg feature.choice
+parent: Bumblebee Rush
+name: Protect the Monarch
+replaces: Bumblebee Rush
+---
+When you take damage from a source you can see, …
+```
+````
+
+Two options can't replace the same feature: once one is taken, the other is offered again only when the first is given back. A swap is kept in `choices:` under `Swap:<feature>`.
 
 ## On the Character Sheet (`rpg character.features`)
 
@@ -103,7 +122,7 @@ additional:
 ![Character sheet features grouped by action economy](../images/character-sheet-features.webp){.dark-only}
 ![Character sheet features grouped by action economy](../images/character-sheet-features-light.webp){.light-only}
 
-*`rpg character.features` grouping collected class, lineage, and heritage abilities with resource indicators and expandable rules text.*
+_`rpg character.features` grouping collected class, lineage, and heritage abilities with resource indicators and expandable rules text._
 
 ## Standalone `rpg features` Block
 

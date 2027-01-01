@@ -20224,7 +20224,9 @@ h3.rpg-feature-decisions-group-label {
   color: light-dark(#f5efdc, #1a1208);
   border: 1px dashed light-dark(rgba(0, 0, 0, 0.4), rgba(255, 255, 255, 0.45));
 }
-.rpg-feature-pending-list .rpg-feature-pending-buy menu button > small.rpg-feature-pending-buy-cost {
+.rpg-feature-pending-list .rpg-feature-pending-buy menu button > small.rpg-feature-pending-buy-cost,
+.rpg-feature-pending-swap menu button > small.rpg-feature-pending-buy-cost {
+  margin-inline-start: 0.4em;
   font-size: 0.82em;
   font-weight: 500;
   opacity: 0.7;
