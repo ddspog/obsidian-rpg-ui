@@ -3,7 +3,7 @@ import { join, relative, resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { parseSourceDocs, type SourceDocInput } from "./parse-source-doc";
 import { lookupSubclass, resolveFeatures, normalizeTraitValue } from "./resolver";
-import type { CompendiumLib, SourceDoc } from "./types";
+import type { ChooseSpec, CompendiumLib, SourceDoc } from "./types";
 
 // ─── Hand-rolled fixtures (new shape: text + traits) ────────────────────────
 
@@ -456,6 +456,36 @@ describe("resolveFeatures: inline `choose` spec", () => {
     expect(pending.remaining).toBe(1);
     expect(pending.picked).toEqual(["[[Medicine]]"]);
     expect(view.traits["Skill P."]).toEqual(["[[Medicine]]"]);
+  });
+
+  const formsLib = (number: unknown): CompendiumLib => ({
+    ...profLib,
+    classes: {
+      Druid: {
+        ...proficiencies,
+        name: "Druid",
+        details: [
+          {
+            name: "Wild Shape",
+            level: 2,
+            choose: { type: "traits", category: "Forms", number, options: ["Owl", "Rat"] } as ChooseSpec,
+          },
+        ],
+      },
+    },
+  });
+  const formsLeft = (number: unknown, level: number) =>
+    resolveFeatures(
+      { classes: [{ name: "Druid", level }], choices: { Druid: { "Wild Shape": ["Owl"] } } },
+      formsLib(number)
+    ).pendingChoices.find((p) => p.feature.name === "Wild Shape")?.remaining;
+
+  it("reads a per-level `number` at the highest level reached", () => {
+    expect([2, 4, 5, 9].map((level) => formsLeft({ 2: 2, 5: 3, 9: 4 }, level))).toEqual([1, 1, 2, 3]);
+  });
+
+  it("asks for nothing when a spec has no number", () => {
+    expect(formsLeft(undefined, 5)).toBeUndefined();
   });
 });
 
@@ -1516,5 +1546,75 @@ describe.skipIf(!HAS_VALDA_VAULT)("Valda's Spire of Secrets vault classes & subc
     } finally {
       warnSpy.mockRestore();
     }
+  });
+});
+
+describe("resolveFeatures: optional swaps", () => {
+  const bees: SourceDoc = {
+    name: "Bees",
+    kind: "class",
+    meta: {},
+    details: [
+      { name: "Bee Stinger", level: 3, text: "Sting.", traits: { Form: "Bee" } },
+      { name: "Waggle", level: 3, text: "Dance." },
+      { name: "Bumblebee Rush", level: 7, text: "Rush." },
+      { name: "Order", level: 3, pick: 1 },
+    ],
+    options: [
+      {
+        parent: "Bee Stinger",
+        name: "Swarm Shape",
+        replaces: "Bee Stinger",
+        text: "Swarm.",
+        traits: { Form: "Swarm" },
+      },
+      { parent: "Bee Stinger", name: "Hive Mind", replaces: ["Bee Stinger", "Waggle"], text: "Mind." },
+      { parent: "Bee Stinger", name: "Long Sting", text: "Reach." },
+      { parent: "Bumblebee Rush", name: "Protect", replaces: "Bumblebee Rush", text: "Curtain." },
+      { parent: "Order", name: "Worker" },
+      { parent: "Order", name: "Queen", replaces: ["Bumblebee Rush"] },
+    ],
+    unlocks: [],
+    tables: [],
+  };
+  const at = (level: number, picks: Record<string, string[]> = {}) =>
+    resolveFeatures(
+      { classes: [{ name: "Bees", level }], choices: { Bees: picks } },
+      { classes: { Bees: bees }, subclasses: {}, lineages: {}, heritages: {}, backgrounds: {} }
+    );
+  const names = (view: ReturnType<typeof at>) => view.sources[0].features.map((f) => f.name);
+
+  it("offers them apart from the choices still owed, once their feature is unlocked", () => {
+    const view = at(3);
+    expect(view.pendingChoices.map((p) => p.feature.name)).toEqual(["Order"]);
+    expect(view.swaps?.map((p) => [p.feature.name, p.options.map((o) => o.name)])).toEqual([
+      ["Swap:Bee Stinger", ["Swarm Shape", "Hive Mind", "Long Sting"]],
+    ]);
+    expect(at(7).swaps).toHaveLength(2);
+    expect(names(view)).toContain("Bee Stinger");
+  });
+
+  it("replaces the named features, traits included", () => {
+    const view = at(3, { "Swap:Bee Stinger": ["Swarm Shape"] });
+    expect(names(view)).toEqual(["Swarm Shape", "Waggle", "Order"]);
+    expect(view.traits.Form).toEqual(["Swarm"]);
+    expect(view.swaps?.[0].picked).toEqual(["Swarm Shape"]);
+    expect(names(at(3, { "Swap:Bee Stinger": ["Hive Mind"] }))).toEqual(["Hive Mind", "Order"]);
+  });
+
+  it("adds an option without `replaces:` next to its parent", () => {
+    expect(names(at(3, { "Swap:Bee Stinger": ["Long Sting"] }))).toContain("Bee Stinger");
+  });
+
+  it("lets only one option replace a feature, and hides the others until it is given back", () => {
+    const view = at(3, { "Swap:Bee Stinger": ["Swarm Shape", "Hive Mind"] });
+    expect(names(view)).toEqual(["Swarm Shape", "Waggle", "Order"]);
+    expect(view.swaps?.[0].options.map((o) => o.name)).toEqual(["Swarm Shape", "Long Sting"]);
+  });
+
+  it("lets a required choice replace later features, and hides their swaps", () => {
+    const view = at(7, { Order: ["Queen"] });
+    expect(names(view)).not.toContain("Bumblebee Rush");
+    expect(view.swaps?.find((p) => p.feature.name === "Swap:Bumblebee Rush")?.options).toEqual([]);
   });
 });

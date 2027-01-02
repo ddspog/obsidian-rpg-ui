@@ -35,6 +35,18 @@ import type {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+/** Key an optional swap's picks are stored under in `choices:`. Kept apart from
+ *  the bare feature name, which an inline `choose:` on the feature may use. */
+export function swapPickKey(featureName: string): string {
+  return `Swap:${featureName}`;
+}
+
+/** Names of the features an option takes the place of (`replaces:`). */
+function replacedFeatures(option: FeatureChoiceOption): string[] {
+  if (!option.replaces) return [];
+  return Array.isArray(option.replaces) ? option.replaces : [option.replaces];
+}
+
 /** Coerce a choice payload to `string[]` regardless of single vs multi pick. */
 function pickedNames(picked: string | string[] | undefined): string[] {
   if (!picked) return [];
@@ -139,6 +151,18 @@ function resolveCategory(choose: ChooseSpec): string {
   return "";
 }
 
+/** How many picks a choose spec grants at a level. A per-level `number`
+ *  (`{ 2: 2, 5: 3 }`) reads the highest level reached; a spec without a
+ *  number only widens another feature's options and asks for nothing. */
+function chooseCount(choose: ChooseSpec, level: number | undefined): number {
+  const { number } = choose;
+  if (number == null || typeof number === "number") return number ?? 0;
+  const reached = Object.keys(number)
+    .map(Number)
+    .filter((at) => level == null || at <= level);
+  return reached.length > 0 ? number[Math.max(...reached)] : 0;
+}
+
 /** Format a single pick value for its trait category. `asi` picks are
  *  prefixed with `+{quantity}` and their wikilink delimiters are stripped
  *  so the trait reads as `+2 Wisdom` rather than `+2 [[Wisdom]]`. */
@@ -176,6 +200,7 @@ function resolveSource(
 ): ResolvedSource {
   const features: FeatureDetails[] = [];
   const pendingChoices: PendingChoice[] = [];
+  const swaps: PendingChoice[] = [];
   // Per-source traits, split so the character-sheet traits bucket can show
   // unlevelled class rules on one line and leveled features (Spellcasting,
   // Channel Divinity, …) as a bulleted sub-list beneath.
@@ -292,7 +317,7 @@ function resolveSource(
           for (const p of picked) applyTalentPick(p, talentDetail, depth + 1);
         }
       }
-      const remaining = Math.max(0, spec.number - picked.length);
+      const remaining = Math.max(0, chooseCount(spec, opts.maxLevel) - picked.length);
       if (remaining > 0) {
         const feature: FeatureDetails = { ...talentDetail, name: key, choose: { ...spec, category: cat } };
         pendingChoices.push({
@@ -303,6 +328,99 @@ function resolveSource(
           remaining,
         });
       }
+    }
+  };
+
+  /**
+   * Apply one option the user took (from a `pick` slot, a `buy` budget or an
+   * optional swap): its traits, its card, its own sub-picks and its nested
+   * features, all at the level of the feature that hosts it. `suffix` carries
+   * the `@<level>` of a multi-level pick so sub-picks stay per level.
+   */
+  const applyPickedOption = (
+    option: FeatureChoiceOption,
+    pickedName: string,
+    detail: FeatureDetails,
+    perSource: Record<string, string[]>,
+    suffix = ""
+  ) => {
+    const detailLevelKey = levelKeyFor(detail.level);
+    collectTraits(perSource, option.traits);
+    collectTraits(traitsAgg, option.traits);
+    collectAtLevel(detailLevelKey, option.traits);
+
+    // Convert the picked option into a FeatureDetails and push it so its
+    // aspects (action/passive/reaction/…), text, and traits show up in
+    // the accordion's bucketed display. Spreading brings aspect
+    // sub-objects through even though `FeatureChoiceOption` doesn't
+    // declare them — authors place them alongside the YAML's top-level
+    // keys and we preserve them verbatim.
+    const optionFeature: FeatureDetails = {
+      ...(option as unknown as FeatureDetails),
+      name: option.name ?? pickedName,
+      level: detail.level,
+    };
+    features.push(optionFeature);
+
+    // A picked option may carry its own inline `choose` — a sub-pick that
+    // fires after the user takes the option. Example: Manifest Might →
+    // "pick 1 Martial weapon"; Talented Growth → "+1 ASI" + "pick 1
+    // talent". `choose` may be a single spec or an array of specs; each
+    // spec gets its own pick slot so multi-spec arrays don't collapse
+    // into a single hidden talent/asi pick.
+    const optChoose = option.choose;
+    const optSpecs: ChooseSpec[] = Array.isArray(optChoose) ? optChoose : optChoose ? [optChoose] : [];
+    const optMulti = optSpecs.length > 1;
+    if (option.name) {
+      for (const subSpec of optSpecs) {
+        if (subSpec.type !== "traits" && subSpec.type !== "asi" && subSpec.type !== "talent") continue;
+        const subCat = resolveCategory(subSpec);
+        // Single-spec keeps the historical `option.name` key so persisted
+        // picks stay backward-compatible. Multi-spec suffixes the spec's
+        // category to keep specs distinguishable inside the same option.
+        const baseSubKey: string = optMulti ? `${option.name}:${subCat}` : option.name;
+        const optionKey = `${baseSubKey}${suffix}`;
+        const subPicked = pickedNames(picksForSource?.[optionKey]);
+        if (subPicked.length > 0) {
+          if (!perSource[subCat]) perSource[subCat] = [];
+          if (!traitsAgg[subCat]) traitsAgg[subCat] = [];
+          const subValues: string[] = [];
+          for (const p of subPicked) {
+            const val = formatPickValue(subSpec, p);
+            perSource[subCat].push(val);
+            traitsAgg[subCat].push(val);
+            subValues.push(val);
+            // `talent` picks: spread the talent doc's features into this
+            // source, attributed to the host detail's level (e.g. Cleric's
+            // Improvement at Lv. 4 → picked talent's card shows at Lv. 4).
+            if (subSpec.type === "talent") applyTalentPick(p, detail);
+          }
+          collectAtLevel(detailLevelKey, { [subCat]: subValues });
+        }
+        const subRemaining = Math.max(0, chooseCount(subSpec, opts.maxLevel) - subPicked.length);
+        if (subRemaining > 0) {
+          // Attach the resolved category onto the spec so the UI can
+          // recognise composite `parent:cat` names and strip them for
+          // display. The pending feature's `name` carries the full
+          // suffixed key so the pending row maps cleanly back to its
+          // pick slot in the choices map.
+          const subSpecWithCat: ChooseSpec = { ...subSpec, category: subCat };
+          pendingChoices.push({
+            source: doc.name,
+            feature: { ...optionFeature, name: optionKey, choose: subSpecWithCat },
+            options: inlineChooseOptions(optionFeature, subSpec, opts.tagIndex, opts.folderIndex),
+            picked: subPicked,
+            remaining: subRemaining,
+          });
+        }
+      }
+    }
+
+    for (const nested of option.features ?? []) {
+      collectTraits(perSource, nested.traits);
+      collectTraits(traitsAgg, nested.traits);
+      collectAtLevel(detailLevelKey, nested.traits);
+      features.push(nested);
     }
   };
 
@@ -331,13 +449,66 @@ function resolveSource(
     }
   }
 
+  const unlocked = (detail: FeatureDetails): boolean => {
+    if (opts.maxLevel == null || detail.level == null) return true;
+    const detailLevel = Array.isArray(detail.level)
+      ? Math.min(...(detail.level.filter((n) => typeof n === "number") as number[]))
+      : detail.level;
+    return detailLevel <= opts.maxLevel;
+  };
+
+  // Optional swaps: a feature with neither `pick` nor `buy` that still has
+  // `feature.choice` options. Nobody owes a choice here, so they stay out of
+  // `pendingChoices`. A taken option with `replaces:` removes the features it
+  // names; one without it is added next to its parent. Read before the walk
+  // below, since a swap can replace features on either side of its host.
+  const swapOptionsOf = (detail: FeatureDetails): FeatureChoiceOption[] =>
+    detail.pick != null || detail.buy != null
+      ? []
+      : [...doc.options, ...(opts.extraOptions ?? [])].filter((o) => o.parent === detail.name && !!o.name);
+  const replacedBy = new Map<string, string>();
+  const takenSwaps = new Map<string, FeatureChoiceOption[]>();
   for (const detail of expandedDetails) {
-    if (opts.maxLevel != null && detail.level != null) {
-      const detailLevel = Array.isArray(detail.level)
-        ? Math.min(...(detail.level.filter((n) => typeof n === "number") as number[]))
-        : detail.level;
-      if (detailLevel > opts.maxLevel) continue;
+    if (!unlocked(detail)) continue;
+    // An owed choice can take the place of other features too.
+    if (detail.pick != null) {
+      const picked = pickedNames(picksForSource?.[detail.name]);
+      for (const option of [...doc.options, ...(opts.extraOptions ?? [])]) {
+        if (option.parent !== detail.name || !option.name || !picked.includes(option.name)) continue;
+        for (const t of replacedFeatures(option)) replacedBy.set(t, option.name);
+      }
+      continue;
     }
+    const taken = pickedNames(picksForSource?.[swapPickKey(detail.name)]);
+    if (taken.length === 0) continue;
+    for (const option of swapOptionsOf(detail)) {
+      const targets = replacedFeatures(option);
+      if (!taken.includes(option.name!) || targets.some((t) => replacedBy.has(t))) continue;
+      for (const t of targets) replacedBy.set(t, option.name!);
+      takenSwaps.set(detail.name, [...(takenSwaps.get(detail.name) ?? []), option]);
+    }
+  }
+
+  for (const detail of expandedDetails) {
+    if (!unlocked(detail)) continue;
+
+    const swapOptions = swapOptionsOf(detail);
+    if (swapOptions.length > 0) {
+      const taken = takenSwaps.get(detail.name) ?? [];
+      const bucket: Record<string, string[]> = detail.level != null ? leveledTraits : baseTraits;
+      for (const option of taken) applyPickedOption(option, option.name!, detail, bucket);
+      swaps.push({
+        source: doc.name,
+        feature: { ...detail, name: swapPickKey(detail.name), choose: undefined },
+        // Two options can't replace the same feature: the one not taken waits
+        // until the other is given back.
+        options: swapOptions.filter((o) => taken.includes(o) || !replacedFeatures(o).some((t) => replacedBy.has(t))),
+        picked: taken.map((o) => o.name!),
+        remaining: 0,
+        swap: true,
+      });
+    }
+    if (replacedBy.has(detail.name)) continue;
 
     // Features that carry an explicit `level:` belong to the "leveled" bucket
     // for the source (and stay there even at level 1 — authors use `level:`
@@ -395,7 +566,7 @@ function resolveSource(
           // Record the first pick (single-select semantics — `number: 1`).
           spellcastingAbilityPick = picked[0] ?? "";
         }
-        const remaining = Math.max(0, spec.number - picked.length);
+        const remaining = Math.max(0, chooseCount(spec, opts.maxLevel) - picked.length);
         if (remaining > 0) {
           const specWithCat: ChooseSpec = { ...spec, category: cat };
           const featureForPending: FeatureDetails = useCompositeChooseKey
@@ -430,7 +601,7 @@ function resolveSource(
         }
         collectAtLevel(detailLevelKey, { [cat]: values });
       }
-      const remaining = Math.max(0, spec.number - picked.length);
+      const remaining = Math.max(0, chooseCount(spec, opts.maxLevel) - picked.length);
       if (remaining > 0) {
         // For multi-spec blocks we emit a synthetic per-spec feature so the
         // pending row's React key, toggle identity, and display can tell the
@@ -471,83 +642,7 @@ function resolveSource(
       for (const pickedName of picked) {
         const option = allOptions.find((o) => (o.name ?? "") === pickedName);
         if (!option) continue;
-        collectTraits(perSource, option.traits);
-        collectTraits(traitsAgg, option.traits);
-        collectAtLevel(detailLevelKey, option.traits);
-
-        // Convert the picked option into a FeatureDetails and push it so its
-        // aspects (action/passive/reaction/…), text, and traits show up in
-        // the accordion's bucketed display. Spreading brings aspect
-        // sub-objects through even though `FeatureChoiceOption` doesn't
-        // declare them — authors place them alongside the YAML's top-level
-        // keys and we preserve them verbatim.
-        const optionFeature: FeatureDetails = {
-          ...(option as unknown as FeatureDetails),
-          name: option.name ?? pickedName,
-          level: detail.level,
-        };
-        features.push(optionFeature);
-
-        // A picked option may carry its own inline `choose` — a sub-pick that
-        // fires after the user takes the option. Example: Manifest Might →
-        // "pick 1 Martial weapon"; Talented Growth → "+1 ASI" + "pick 1
-        // talent". `choose` may be a single spec or an array of specs; each
-        // spec gets its own pick slot so multi-spec arrays don't collapse
-        // into a single hidden talent/asi pick.
-        const optChoose = option.choose;
-        const optSpecs: ChooseSpec[] = Array.isArray(optChoose) ? optChoose : optChoose ? [optChoose] : [];
-        const optMulti = optSpecs.length > 1;
-        if (option.name) {
-          for (const subSpec of optSpecs) {
-            if (subSpec.type !== "traits" && subSpec.type !== "asi" && subSpec.type !== "talent") continue;
-            const subCat = resolveCategory(subSpec);
-            // Single-spec keeps the historical `option.name` key so persisted
-            // picks stay backward-compatible. Multi-spec suffixes the spec's
-            // category to keep specs distinguishable inside the same option.
-            const baseSubKey: string = optMulti ? `${option.name}:${subCat}` : option.name;
-            const optionKey = `${baseSubKey}${suffix}`;
-            const subPicked = pickedNames(picksForSource?.[optionKey]);
-            if (subPicked.length > 0) {
-              if (!perSource[subCat]) perSource[subCat] = [];
-              if (!traitsAgg[subCat]) traitsAgg[subCat] = [];
-              const subValues: string[] = [];
-              for (const p of subPicked) {
-                const val = formatPickValue(subSpec, p);
-                perSource[subCat].push(val);
-                traitsAgg[subCat].push(val);
-                subValues.push(val);
-                // `talent` picks: spread the talent doc's features into this
-                // source, attributed to the host detail's level (e.g. Cleric's
-                // Improvement at Lv. 4 → picked talent's card shows at Lv. 4).
-                if (subSpec.type === "talent") applyTalentPick(p, detail);
-              }
-              collectAtLevel(detailLevelKey, { [subCat]: subValues });
-            }
-            const subRemaining = Math.max(0, subSpec.number - subPicked.length);
-            if (subRemaining > 0) {
-              // Attach the resolved category onto the spec so the UI can
-              // recognise composite `parent:cat` names and strip them for
-              // display. The pending feature's `name` carries the full
-              // suffixed key so the pending row maps cleanly back to its
-              // pick slot in the choices map.
-              const subSpecWithCat: ChooseSpec = { ...subSpec, category: subCat };
-              pendingChoices.push({
-                source: doc.name,
-                feature: { ...optionFeature, name: optionKey, choose: subSpecWithCat },
-                options: inlineChooseOptions(optionFeature, subSpec, opts.tagIndex, opts.folderIndex),
-                picked: subPicked,
-                remaining: subRemaining,
-              });
-            }
-          }
-        }
-
-        for (const nested of option.features ?? []) {
-          collectTraits(perSource, nested.traits);
-          collectTraits(traitsAgg, nested.traits);
-          collectAtLevel(detailLevelKey, nested.traits);
-          features.push(nested);
-        }
+        applyPickedOption(option, pickedName, detail, perSource, suffix);
       }
 
       const remaining = Math.max(0, detail.pick - picked.length);
@@ -579,62 +674,7 @@ function resolveSource(
       for (const pickedName of picked) {
         const option = allOptions.find((o) => (o.name ?? "") === pickedName);
         if (!option) continue;
-        collectTraits(perSource, option.traits);
-        collectTraits(traitsAgg, option.traits);
-        collectAtLevel(detailLevelKey, option.traits);
-        const optionFeature: FeatureDetails = {
-          ...(option as unknown as FeatureDetails),
-          name: option.name ?? pickedName,
-          level: detail.level,
-        };
-        features.push(optionFeature);
-
-        // A picked buy option may carry its own inline `choose` — e.g.
-        // Twisted Minion's "Knowledge Implant, Skills" grants one
-        // proficiency from a list. Mirrors the pick-mode sub-choose
-        // handling so buy options fire sub-picks the same way.
-        const optChoose = option.choose;
-        const optSpecs: ChooseSpec[] = Array.isArray(optChoose) ? optChoose : optChoose ? [optChoose] : [];
-        const optMulti = optSpecs.length > 1;
-        if (option.name) {
-          for (const subSpec of optSpecs) {
-            if (subSpec.type !== "traits" && subSpec.type !== "asi" && subSpec.type !== "talent") continue;
-            const subCat = resolveCategory(subSpec);
-            const optionKey = optMulti ? `${option.name}:${subCat}` : option.name;
-            const subPicked = pickedNames(picksForSource?.[optionKey]);
-            if (subPicked.length > 0) {
-              if (!perSource[subCat]) perSource[subCat] = [];
-              if (!traitsAgg[subCat]) traitsAgg[subCat] = [];
-              const subValues: string[] = [];
-              for (const p of subPicked) {
-                const val = formatPickValue(subSpec, p);
-                perSource[subCat].push(val);
-                traitsAgg[subCat].push(val);
-                subValues.push(val);
-                if (subSpec.type === "talent") applyTalentPick(p, detail);
-              }
-              collectAtLevel(detailLevelKey, { [subCat]: subValues });
-            }
-            const subRemaining = Math.max(0, subSpec.number - subPicked.length);
-            if (subRemaining > 0) {
-              const subSpecWithCat: ChooseSpec = { ...subSpec, category: subCat };
-              pendingChoices.push({
-                source: doc.name,
-                feature: { ...optionFeature, name: optionKey, choose: subSpecWithCat },
-                options: inlineChooseOptions(optionFeature, subSpec, opts.tagIndex, opts.folderIndex),
-                picked: subPicked,
-                remaining: subRemaining,
-              });
-            }
-          }
-        }
-
-        for (const nested of option.features ?? []) {
-          collectTraits(perSource, nested.traits);
-          collectTraits(traitsAgg, nested.traits);
-          collectAtLevel(detailLevelKey, nested.traits);
-          features.push(nested);
-        }
+        applyPickedOption(option, pickedName, detail, perSource);
       }
       // Strip the detail's own `choose:` off the pending's feature — that
       // inline choose is a SIBLING pending (rendered as a traits picker)
@@ -665,6 +705,7 @@ function resolveSource(
     level,
     features,
     pendingChoices,
+    ...(swaps.length > 0 ? { swaps } : {}),
     baseTraits,
     leveledTraits,
     traitsByLevel,
@@ -839,9 +880,10 @@ export function resolveFeatures(decl: CharacterDecl, lib: CompendiumLib): Resolv
   const casters = resolveCasters(sources, decl);
 
   const pendingChoices = sources.flatMap((s) => s.pendingChoices);
+  const swaps = sources.flatMap((s) => s.swaps ?? []);
   const tables = aggregateTables(decl, lib);
 
-  return { sources, traits, pendingChoices, tables, casters };
+  return { sources, traits, pendingChoices, swaps, tables, casters };
 }
 
 const ASPECT_KEYS = ["action", "bonus", "reaction", "active", "passive", "resource"] as const;

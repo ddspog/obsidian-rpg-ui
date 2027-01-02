@@ -838,7 +838,9 @@ h3.rpg-feature-decisions-group-label {
  * cross-reference to the enhancements table. The small is an inline
  * continuation of the label, picking up the button's text color at a
  * slightly muted weight. */
-.rpg-feature-pending-list .rpg-feature-pending-buy menu button > small.rpg-feature-pending-buy-cost {
+.rpg-feature-pending-list .rpg-feature-pending-buy menu button > small.rpg-feature-pending-buy-cost,
+.rpg-feature-pending-swap menu button > small.rpg-feature-pending-buy-cost {
+  margin-inline-start: 0.4em;
   font-size: 0.82em;
   font-weight: 500;
   opacity: 0.7;

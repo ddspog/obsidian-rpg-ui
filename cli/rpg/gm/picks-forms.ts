@@ -120,9 +120,14 @@ export function formName(link: string): string {
     .trim();
 }
 
-/** The sheet's known forms (its "Known Forms" trait category). */
+/** Trait categories a sheet keeps its known forms in: one list, or split by size. */
+const FORM_CATEGORIES = ["Known Forms", "Great Forms", "Lesser Forms"];
+
+/** The sheet's known forms, from every category that holds them. */
 export function knownForms(sheet: Pick<CharacterSheet, "traits">): string[] {
-  return (sheet.traits["Known Forms"] ?? []).map(formName).filter(Boolean);
+  return FORM_CATEGORIES.flatMap((category) => sheet.traits[category] ?? [])
+    .map(formName)
+    .filter(Boolean);
 }
 
 /** The druid's own level: its Druid class entry, else the character's level. */
