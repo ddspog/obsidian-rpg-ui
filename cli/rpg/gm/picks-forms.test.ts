@@ -97,6 +97,11 @@ describe("known forms and Wild Shape uses", () => {
     expect(formName("[[a/b/Wolf.md]]")).toBe("Wolf");
   });
 
+  it("reads forms split into Great Forms and Lesser Forms", () => {
+    const traits = { "Great Forms": ["[[Snake, Constrictor]]"], "Lesser Forms": ["[[Owl]]"] };
+    expect(knownForms({ traits })).toEqual(["Snake, Constrictor", "Owl"]);
+  });
+
   it("counts uses by the druid's own level", () => {
     expect(druidLevelOf(sheet)).toBe(6);
     expect([2, 5, 6, 13, 18].map(wildShapeUses)).toEqual([1, 1, 2, 3, 4]);

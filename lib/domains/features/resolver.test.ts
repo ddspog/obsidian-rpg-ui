@@ -3,7 +3,7 @@ import { join, relative, resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { parseSourceDocs, type SourceDocInput } from "./parse-source-doc";
 import { lookupSubclass, resolveFeatures, normalizeTraitValue } from "./resolver";
-import type { CompendiumLib, SourceDoc } from "./types";
+import type { ChooseSpec, CompendiumLib, SourceDoc } from "./types";
 
 // ─── Hand-rolled fixtures (new shape: text + traits) ────────────────────────
 
@@ -456,6 +456,36 @@ describe("resolveFeatures: inline `choose` spec", () => {
     expect(pending.remaining).toBe(1);
     expect(pending.picked).toEqual(["[[Medicine]]"]);
     expect(view.traits["Skill P."]).toEqual(["[[Medicine]]"]);
+  });
+
+  const formsLib = (number: unknown): CompendiumLib => ({
+    ...profLib,
+    classes: {
+      Druid: {
+        ...proficiencies,
+        name: "Druid",
+        details: [
+          {
+            name: "Wild Shape",
+            level: 2,
+            choose: { type: "traits", category: "Forms", number, options: ["Owl", "Rat"] } as ChooseSpec,
+          },
+        ],
+      },
+    },
+  });
+  const formsLeft = (number: unknown, level: number) =>
+    resolveFeatures(
+      { classes: [{ name: "Druid", level }], choices: { Druid: { "Wild Shape": ["Owl"] } } },
+      formsLib(number)
+    ).pendingChoices.find((p) => p.feature.name === "Wild Shape")?.remaining;
+
+  it("reads a per-level `number` at the highest level reached", () => {
+    expect([2, 4, 5, 9].map((level) => formsLeft({ 2: 2, 5: 3, 9: 4 }, level))).toEqual([1, 1, 2, 3]);
+  });
+
+  it("asks for nothing when a spec has no number", () => {
+    expect(formsLeft(undefined, 5)).toBeUndefined();
   });
 });
 

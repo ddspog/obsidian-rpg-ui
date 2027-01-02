@@ -151,6 +151,18 @@ function resolveCategory(choose: ChooseSpec): string {
   return "";
 }
 
+/** How many picks a choose spec grants at a level. A per-level `number`
+ *  (`{ 2: 2, 5: 3 }`) reads the highest level reached; a spec without a
+ *  number only widens another feature's options and asks for nothing. */
+function chooseCount(choose: ChooseSpec, level: number | undefined): number {
+  const { number } = choose;
+  if (number == null || typeof number === "number") return number ?? 0;
+  const reached = Object.keys(number)
+    .map(Number)
+    .filter((at) => level == null || at <= level);
+  return reached.length > 0 ? number[Math.max(...reached)] : 0;
+}
+
 /** Format a single pick value for its trait category. `asi` picks are
  *  prefixed with `+{quantity}` and their wikilink delimiters are stripped
  *  so the trait reads as `+2 Wisdom` rather than `+2 [[Wisdom]]`. */
@@ -305,7 +317,7 @@ function resolveSource(
           for (const p of picked) applyTalentPick(p, talentDetail, depth + 1);
         }
       }
-      const remaining = Math.max(0, spec.number - picked.length);
+      const remaining = Math.max(0, chooseCount(spec, opts.maxLevel) - picked.length);
       if (remaining > 0) {
         const feature: FeatureDetails = { ...talentDetail, name: key, choose: { ...spec, category: cat } };
         pendingChoices.push({
@@ -385,7 +397,7 @@ function resolveSource(
           }
           collectAtLevel(detailLevelKey, { [subCat]: subValues });
         }
-        const subRemaining = Math.max(0, subSpec.number - subPicked.length);
+        const subRemaining = Math.max(0, chooseCount(subSpec, opts.maxLevel) - subPicked.length);
         if (subRemaining > 0) {
           // Attach the resolved category onto the spec so the UI can
           // recognise composite `parent:cat` names and strip them for
@@ -554,7 +566,7 @@ function resolveSource(
           // Record the first pick (single-select semantics — `number: 1`).
           spellcastingAbilityPick = picked[0] ?? "";
         }
-        const remaining = Math.max(0, spec.number - picked.length);
+        const remaining = Math.max(0, chooseCount(spec, opts.maxLevel) - picked.length);
         if (remaining > 0) {
           const specWithCat: ChooseSpec = { ...spec, category: cat };
           const featureForPending: FeatureDetails = useCompositeChooseKey
@@ -589,7 +601,7 @@ function resolveSource(
         }
         collectAtLevel(detailLevelKey, { [cat]: values });
       }
-      const remaining = Math.max(0, spec.number - picked.length);
+      const remaining = Math.max(0, chooseCount(spec, opts.maxLevel) - picked.length);
       if (remaining > 0) {
         // For multi-spec blocks we emit a synthetic per-spec feature so the
         // pending row's React key, toggle identity, and display can tell the

@@ -671,7 +671,7 @@ export type TraitMap = Record<string, TraitValue>;
 export interface ChooseSpec {
   type: "traits" | "asi" | "talent" | "spellcasting";
   category?: string;
-  number: number;
+  number: number | Record<number, number>;
   quantity?: number;
   unique?: boolean;
   options?: string[];

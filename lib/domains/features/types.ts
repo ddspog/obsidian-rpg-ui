@@ -41,7 +41,9 @@ export interface ChooseSpec {
    *  `"ability"` — the picked value drives the caster's save DC / attack
    *  modifier / prepared count expression). */
   category?: string;
-  number: number;
+  /** Picks granted: a count, or counts by level (`{ 2: 2, 5: 3 }`, the
+   *  highest level reached applies). */
+  number: number | Record<number, number>;
   /** Points added per pick. `asi` only; defaults to 1. Ignored by `traits`. */
   quantity?: number;
   /**
